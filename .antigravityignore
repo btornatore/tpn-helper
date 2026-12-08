@@ -1,0 +1,8 @@
+# Prevent bundling or deploying raw clinical reference materials
+_reference_docs/
+/_reference_docs/
+~$*
+Thumbs.db
+node_modules/
+dist/
+coverage/
