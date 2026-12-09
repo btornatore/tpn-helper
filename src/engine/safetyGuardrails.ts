@@ -4,6 +4,7 @@ import type {
   PatientClinicalContext,
   PatientCohort,
   PnDeliveryModality,
+  TraceElementOrderItem,
   VascularAccessRoute,
 } from '../types/pn';
 import type {
@@ -11,8 +12,13 @@ import type {
   SafetyAlert,
   TnaStabilityScreenResult,
 } from '../types/safety';
-import { isPediatricOrNeonatalCohort } from './dosingTargets';
+import { getEffectiveTraceElementOrders } from './customCompounding';
+import { getEffectiveAdultModifiers, isPediatricOrNeonatalCohort } from './dosingTargets';
 import type { EfadEvaluationResult } from './efadCheck';
+
+export function isPeripheralAccessRoute(route: VascularAccessRoute): boolean {
+  return route === 'peripheral' || route === 'midline';
+}
 
 export interface SafetyGuardrailInput {
   context: PatientClinicalContext;
@@ -36,6 +42,7 @@ export interface SafetyGuardrailInput {
   thiamineMg: number;
   traceElementId: string;
   traceElementVolumeMl: number;
+  traceElementOrders?: TraceElementOrderItem[];
   ileSeparateInfusionHours?: number;
   ileLipidGramsDay?: number;
 }
@@ -117,37 +124,15 @@ export function evaluateSafetyGuardrails(
     }
   }
 
-  // 5 & 6. PPN_OSMO_EXCEEDED / MIDLINE_OSMO_CAUTION
-  if (context.route === 'peripheral' && input.osmolarityMOsmPerL > 900) {
+  // 5 & 6. PPN_OSMO_EXCEEDED (Midline reclassified as Peripheral access <= 900 mOsm/L)
+  if (isPeripheralAccessRoute(context.route) && input.osmolarityMOsmPerL > 900) {
     alerts.push({
       code: 'PPN_OSMO_EXCEEDED',
       tier: 'HARD_STOP',
-      title: 'Peripheral PN Osmolarity Limit Exceeded (> 900 mOsm/L)',
-      message: `Osmolarity is ${Math.round(input.osmolarityMOsmPerL)} mOsm/L (> 900 mOsm/L ASPEN peripheral ceiling).`,
+      title: 'Peripheral / Midline PN Osmolarity Limit Exceeded (> 900 mOsm/L)',
+      message: `Osmolarity is ${Math.round(input.osmolarityMOsmPerL)} mOsm/L (> 900 mOsm/L ASPEN peripheral access ceiling; Midline catheters terminate in peripheral veins).`,
       action: 'Switch to Central Venous Access or dilute/reformulate <= 900 mOsm/L.',
       sourceCitation: 'ASPEN 2014 Clinical Guidelines Q2; 2017 Appropriateness Rec 6C',
-    });
-  } else if (
-    context.route === 'midline' &&
-    input.osmolarityMOsmPerL > 850 &&
-    input.osmolarityMOsmPerL <= 900
-  ) {
-    alerts.push({
-      code: 'MIDLINE_OSMO_CAUTION',
-      tier: 'CLINICAL_ADVISORY',
-      title: 'Midline Osmolarity Advisory (850-900 mOsm/L)',
-      message: `Osmolarity is ${Math.round(input.osmolarityMOsmPerL)} mOsm/L (exceeds INS 850 mOsm/L comfort threshold).`,
-      action: 'Monitor catheter site closely for phlebitis or infiltration.',
-      sourceCitation: 'ASPEN Skills Lab 1.0 Vascular Access',
-    });
-  } else if (context.route === 'midline' && input.osmolarityMOsmPerL > 900) {
-    alerts.push({
-      code: 'PPN_OSMO_EXCEEDED',
-      tier: 'HARD_STOP',
-      title: 'Midline Osmolarity Limit Exceeded (> 900 mOsm/L)',
-      message: `Osmolarity is ${Math.round(input.osmolarityMOsmPerL)} mOsm/L (> 900 mOsm/L non-central ceiling).`,
-      action: 'Switch to Central Venous Access or reformulate <= 900 mOsm/L.',
-      sourceCitation: 'ASPEN 2014 Clinical Guidelines Q2',
     });
   }
 
@@ -213,7 +198,7 @@ export function evaluateSafetyGuardrails(
     });
   } else if (
     input.peakPotassiumRateMeqHr > 10 &&
-    (context.route === 'peripheral' || context.isUnmonitoredOrFloorLine)
+    (isPeripheralAccessRoute(context.route) || context.isUnmonitoredOrFloorLine)
   ) {
     alerts.push({
       code: 'K_INFUSION_RATE_EXCEEDED',
@@ -270,6 +255,17 @@ export function evaluateSafetyGuardrails(
   }
 
   // 14. GIR_CEILING_EXCEEDED
+  const effectiveMods = getEffectiveAdultModifiers(context);
+  const hasStrictAdultGirCap =
+    effectiveMods.some(
+      (m) =>
+        m === 'adult_icu_sepsis_trauma' ||
+        m === 'adult_tbi' ||
+        m === 'adult_open_abdomen' ||
+        m === 'adult_crrt' ||
+        m === 'adult_obese' ||
+        m === 'adult_hepatic',
+    ) || Boolean(context.isDiabetesOrHighRiskInsulin);
   const girCeiling =
     context.cohort === 'preterm_neonate' || context.cohort === 'term_neonate_infant'
       ? 18.0
@@ -277,11 +273,7 @@ export function evaluateSafetyGuardrails(
         ? 12.0
         : context.cohort === 'adolescent_11_17y'
           ? 8.0
-          : context.cohort === 'adult_icu_sepsis_trauma' ||
-              context.cohort === 'adult_tbi' ||
-              context.cohort === 'adult_open_abdomen' ||
-              context.cohort === 'adult_crrt' ||
-              context.isDiabetesOrHighRiskInsulin
+          : hasStrictAdultGirCap
             ? 4.0
             : 5.0;
   if (input.peakGirMgKgMin > girCeiling + 1e-4) {
@@ -313,21 +305,22 @@ export function evaluateSafetyGuardrails(
     }
   }
 
-  // 16. REFEEDING_PROTOCOL_CHECK
+  // 16. REFEEDING_PROTOCOL_CHECK (da Silva et al., NCP 2020: Day 1 100-150 g/d dextrose or 10-20 kcal/kg/d)
   const hasRefeedingLabRisk =
     (labs.phosphorusMgPerDl !== undefined && labs.phosphorusMgPerDl < 2.0) ||
     (labs.potassiumMeqPerL !== undefined && labs.potassiumMeqPerL < 3.0) ||
     (labs.magnesiumMgPerDl !== undefined && labs.magnesiumMgPerDl < 1.3);
   const isRefeedingActive =
     context.cohort === 'adult_refeeding_risk' ||
-    context.isSevereRefeedingRisk ||
+    effectiveMods.includes('adult_refeeding_risk') ||
+    Boolean(context.isSevereRefeedingRisk) ||
     hasRefeedingLabRisk;
-  const maxCho = context.isSevereRefeedingRisk ? 100 : 150;
+  const maxChoDay1 = 150;
   if (
     isRefeedingActive &&
     (hasRefeedingLabRisk ||
       input.totalEnergyKcalKgDay > 20 + 1e-4 ||
-      input.totalDailyChoGramsInclDrips > maxCho + 1e-4 ||
+      input.totalDailyChoGramsInclDrips > maxChoDay1 + 1e-4 ||
       input.thiamineMg < 100)
   ) {
     alerts.push({
@@ -335,9 +328,9 @@ export function evaluateSafetyGuardrails(
       tier: 'CRITICAL_WARNING',
       title: 'Refeeding Syndrome Protocol Check',
       message:
-        'Refeeding risk active: verify K/P/Mg repletion prior to start, Day-1 energy 10-20 kcal/kg/d, total CHO <= 100-150 g/d (incl. drips), and Thiamine 100 mg.',
+        'Refeeding risk active (da Silva et al., 2020): Day-1 target is 100-150 g/day dextrose (or 10-20 kcal/kg/day) incl. IV drips + Thiamine 100 mg; Day-1 dextrose > 150 g/day or unaddressed K/P/Mg deficit requires adjustment.',
       action:
-        'Replete low electrolytes prior to PN start, cap Day-1 energy/CHO, and include Thiamine 100 mg.',
+        'Replete low K/P/Mg prior to PN start, keep Day-1 dextrose 100-150 g/day (10-20 kcal/kg/d), include Thiamine 100 mg, and reduce dextrose/energy by 50% if electrolytes drop precipitously.',
       sourceCitation: 'ASPEN Refeeding Consensus (da Silva et al., NCP 2020)',
     });
   }
@@ -346,10 +339,20 @@ export function evaluateSafetyGuardrails(
   const isCholestatic =
     (labs.directBilirubinMgPerDl !== undefined && labs.directBilirubinMgPerDl > 2.0) ||
     (labs.totalBilirubinMgPerDl !== undefined && labs.totalBilirubinMgPerDl >= 2.5);
-  const hasMultiTraceActive =
-    (input.traceElementId === 'tralement' || input.traceElementId === 'multrys') &&
-    input.traceElementVolumeMl > 0;
-  if (isCholestatic && hasMultiTraceActive) {
+  const activeTraceOrders = getEffectiveTraceElementOrders({
+    traceElementId: input.traceElementId,
+    traceElementVolumeMl: input.traceElementVolumeMl,
+    traceElementOrders: input.traceElementOrders,
+  });
+  const hasCholestasisRestrictedTrace = activeTraceOrders.some(
+    (item) =>
+      item.doseMl > 0 &&
+      (item.productId === 'tralement' ||
+        item.productId === 'multrys' ||
+        item.productId === 'cupric-chloride' ||
+        item.productId === 'manganese-chloride'),
+  );
+  if (isCholestatic && hasCholestasisRestrictedTrace) {
     alerts.push({
       code: 'CHOLESTASIS_TRACE_HOLD',
       tier: 'CLINICAL_ADVISORY',

@@ -91,6 +91,40 @@ export function calculateCyclingSchedule(
         roundedRateMlHr: r1,
       },
     );
+  } else if (input.protocol === 'ramp_2hr_up_1hr_down') {
+    if (T < 5) {
+      throw new Error('2-hr ramp-up / 1-hr ramp-down protocol requires durationHours >= 5.');
+    }
+    // 0.25P + 0.50P + P*(T - 3) + 0.50P = P*(T - 1.75) = V
+    const F = V / (4 * T - 7);
+    const P = 4 * F;
+    basalRateF_MlHr = F;
+    peakRateMlHr = P;
+
+    const rUp1 = roundToStep(F, step);
+    const rUp2 = roundToStep(2 * F, step);
+    const rDown1 = roundToStep(2 * F, step);
+    const peakHours = T - 3;
+    roundedPeakRateMlHr = roundToStep((V - (rUp1 + rUp2 + rDown1)) / peakHours, step);
+
+    scheduleSteps.push(
+      { hourStart: 0, hourEnd: 1, phase: 'step_up_1', exactRateMlHr: F, roundedRateMlHr: rUp1 },
+      { hourStart: 1, hourEnd: 2, phase: 'step_up_2', exactRateMlHr: 2 * F, roundedRateMlHr: rUp2 },
+      {
+        hourStart: 2,
+        hourEnd: T - 1,
+        phase: 'peak',
+        exactRateMlHr: P,
+        roundedRateMlHr: roundedPeakRateMlHr,
+      },
+      {
+        hourStart: T - 1,
+        hourEnd: T,
+        phase: 'step_down_1',
+        exactRateMlHr: 2 * F,
+        roundedRateMlHr: rDown1,
+      },
+    );
   } else {
     // adult_1hr_halfrate
     if (T < 4) {

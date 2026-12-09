@@ -55,7 +55,7 @@ export const EhrOrderPreview: React.FC<EhrOrderPreviewProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Standardized ASPEN EHR Order Summary
+            Standardized PN EHR Order Summary
           </p>
           <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
             {regimenLabel}
@@ -145,7 +145,7 @@ export const EhrOrderPreview: React.FC<EhrOrderPreviewProps> = ({
       </div>
 
       <pre
-        aria-label="Standardized ASPEN EHR Order Summary"
+        aria-label="Standardized PN EHR Order Summary"
         className="max-h-80 overflow-auto rounded-lg border border-slate-200 bg-slate-50 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-slate-800 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-200"
       >
         {ehrOrderText}

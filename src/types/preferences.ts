@@ -22,6 +22,7 @@ export interface InstitutionalFormularyProfile {
   potassiumPhosphateStockId: 'kphos-3mmol-4.4k' | 'kphos-3mmol-4.7k';
   defaultAdultMviId: 'infuvite-adult' | 'mvi-adult' | 'mvi-12-no-vit-k';
   defaultTraceId: 'tralement';
+  defaultTraceIds?: string[];
   ibwFormula: IbwFormula;
   noteTemplateStatements: NoteTemplateStatements;
 }

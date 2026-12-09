@@ -9,11 +9,57 @@ import type {
   PediatricDosingGuideline,
 } from '../types/formulary';
 import type {
+  AdultDiseaseModifier,
   AnthropometricResult,
   PatientClinicalContext,
   PatientCohort,
   PatientLabs,
 } from '../types/pn';
+
+export const ADULT_DISEASE_MODIFIER_IDS: readonly AdultDiseaseModifier[] = [
+  'adult_icu_sepsis_trauma',
+  'adult_tbi',
+  'adult_burns',
+  'adult_open_abdomen',
+  'adult_high_output_ecf',
+  'adult_obese',
+  'adult_aki',
+  'adult_ckd_hd',
+  'adult_crrt',
+  'adult_hepatic',
+  'adult_heart_failure',
+  'adult_refeeding_risk',
+];
+
+const ADULT_MODIFIER_SET = new Set<string>(ADULT_DISEASE_MODIFIER_IDS);
+
+export function getEffectiveAdultModifiers(
+  context: PatientClinicalContext,
+  isObeseAnthro = false,
+): AdultDiseaseModifier[] {
+  const result: AdultDiseaseModifier[] = [];
+  const seen = new Set<AdultDiseaseModifier>();
+
+  if (context.activeModifiers !== undefined) {
+    for (const mod of context.activeModifiers) {
+      if (ADULT_MODIFIER_SET.has(mod) && !seen.has(mod)) {
+        seen.add(mod);
+        result.push(mod);
+      }
+    }
+  } else if (ADULT_MODIFIER_SET.has(context.cohort)) {
+    const mod = context.cohort as AdultDiseaseModifier;
+    seen.add(mod);
+    result.push(mod);
+  }
+
+  if (isObeseAnthro && !seen.has('adult_obese')) {
+    seen.add('adult_obese');
+    result.push('adult_obese');
+  }
+
+  return result;
+}
 
 /**
  * Continuous 24-hour Glucose Infusion Rate (mg/kg/min).
@@ -117,6 +163,7 @@ export function calculateMultiTraceRecommendation(
   weightKg: number,
   labs: PatientLabs,
   cohort: PatientCohort,
+  _activeModifiers?: AdultDiseaseModifier[],
 ): TraceRecommendation {
   const isCholestatic =
     (labs.directBilirubinMgPerDl !== undefined && labs.directBilirubinMgPerDl > 2.0) ||
@@ -194,6 +241,8 @@ export interface RecommendedMacroTargets {
   fluidMlDayRange: [number, number];
   day1ChoCapGrams?: number;
   dosingBasisNote: string;
+  activeModifiers?: AdultDiseaseModifier[];
+  conflictBadge?: string;
 }
 
 export interface TargetCalculationOptions {
@@ -201,9 +250,111 @@ export interface TargetCalculationOptions {
   crrtBaseProteinGKgDay?: number;
 }
 
+interface ModifierTargetCandidate {
+  mod: AdultDiseaseModifier;
+  label: string;
+  energyRange: [number, number];
+  proteinRange: [number, number];
+  girMax: number;
+  fluidRange: [number, number];
+  day1ChoCap?: number;
+  note: string;
+}
+
+function buildModifierCandidate(
+  mod: AdultDiseaseModifier,
+  anthro: AnthropometricResult,
+  options: TargetCalculationOptions,
+): ModifierTargetCandidate {
+  const guideline = getAdultCohortGuideline(mod) ?? ADULT_COHORT_DOSING_GUIDELINES[0]!;
+  const wt = anthro.effectiveDosingWeightKg;
+
+  if (mod === 'adult_obese') {
+    const ibw = anthro.ibwKg;
+    const abw = anthro.actualWeightKg;
+    const proteinPerKg = anthro.bmiKgPerM2 > 40 ? 2.5 : 2.0;
+    const energyRange: [number, number] =
+      options.useSccmIcuObesityAbw && anthro.bmiKgPerM2 <= 50
+        ? [11 * abw, 14 * abw]
+        : [22 * ibw, 25 * ibw];
+    return {
+      mod,
+      label: guideline.label,
+      energyRange,
+      proteinRange: [2.0 * ibw, proteinPerKg * ibw],
+      girMax: 4.0,
+      fluidRange: [30 * anthro.adjustedBw25Kg, 35 * anthro.adjustedBw25Kg],
+      note:
+        options.useSccmIcuObesityAbw && anthro.bmiKgPerM2 <= 50
+          ? 'SCCM/ASPEN ICU Obesity: 11-14 kcal/kg ABW; 2.0-2.5 g/kg IBW protein.'
+          : 'ASPEN Obesity: 22-25 kcal/kg IBW; 2.0-2.5 g/kg IBW protein.',
+    };
+  }
+
+  if (mod === 'adult_crrt') {
+    const baseGKg = options.crrtBaseProteinGKgDay ?? 2.0;
+    const targetGKg = Math.min(2.5, baseGKg + 0.2);
+    return {
+      mod,
+      label: guideline.label,
+      energyRange: [
+        guideline.energyKcalKgDayRange[0] * wt,
+        guideline.energyKcalKgDayRange[1] * wt,
+      ],
+      proteinRange: [targetGKg * wt, 2.5 * wt],
+      girMax: guideline.girMaxMgKgMin,
+      fluidRange: [
+        guideline.fluidMlKgDayRange[0] * wt,
+        guideline.fluidMlKgDayRange[1] * wt,
+      ],
+      note: 'CRRT: base protein + 0.2 g/kg/d (capped at 2.5 g/kg/d).',
+    };
+  }
+
+  if (mod === 'adult_refeeding_risk') {
+    return {
+      mod,
+      label: guideline.label,
+      energyRange: [10 * wt, 20 * wt],
+      proteinRange: [
+        guideline.proteinGKgDayRange[0] * wt,
+        guideline.proteinGKgDayRange[1] * wt,
+      ],
+      girMax: guideline.girMaxMgKgMin,
+      fluidRange: [
+        guideline.fluidMlKgDayRange[0] * wt,
+        guideline.fluidMlKgDayRange[1] * wt,
+      ],
+      day1ChoCap: 150,
+      note:
+        'Refeeding Risk Day 1 (da Silva et al., 2020): 10-20 kcal/kg/d, 100-150 g/d total dextrose (incl. IV drips) + Thiamine 100 mg; reduce by 50% if electrolytes drop precipitously.',
+    };
+  }
+
+  return {
+    mod,
+    label: guideline.label,
+    energyRange: [
+      guideline.energyKcalKgDayRange[0] * wt,
+      guideline.energyKcalKgDayRange[1] * wt,
+    ],
+    proteinRange: [
+      guideline.proteinGKgDayRange[0] * wt,
+      guideline.proteinGKgDayRange[1] * wt,
+    ],
+    girMax: guideline.girMaxMgKgMin,
+    fluidRange: [
+      guideline.fluidMlKgDayRange[0] * wt,
+      guideline.fluidMlKgDayRange[1] * wt,
+    ],
+    note: guideline.dosingWeightNote,
+  };
+}
+
 /**
  * Compute cohort-stratified daily energy, protein, GIR ceiling, and fluid targets.
- * Sources: ASPEN PN Dosing 1-Sheet (2020); SCCM/ASPEN ICU (2016); ASPEN Refeeding Consensus (2020); 2023 Preterm Guidelines.
+ * Supports multi-modifier conflict resolution (strictest safety ceiling wins).
+ * Sources: ASPEN PN Dosing 1-Sheet (2020); SCCM/ASPEN ICU (2016); ASPEN Refeeding Consensus (da Silva et al., 2020); 2023 Preterm Guidelines.
  */
 export function calculateRecommendedTargets(
   context: PatientClinicalContext,
@@ -232,83 +383,162 @@ export function calculateRecommendedTargets(
     };
   }
 
-  const adultGuideline = getAdultCohortGuideline(context.cohort) ?? ADULT_COHORT_DOSING_GUIDELINES[0]!;
-  const wt = anthro.effectiveDosingWeightKg;
-
-  if (context.cohort === 'adult_obese' || anthro.isObese) {
-    const ibw = anthro.ibwKg;
-    const abw = anthro.actualWeightKg;
-    const proteinPerKg = anthro.bmiKgPerM2 > 40 ? 2.5 : 2.0;
-    const energyRange: [number, number] =
-      options.useSccmIcuObesityAbw && anthro.bmiKgPerM2 <= 50
-        ? [11 * abw, 14 * abw]
-        : [22 * ibw, 25 * ibw];
-    return {
-      energyKcalDayRange: energyRange,
-      proteinGramsDayRange: [2.0 * ibw, proteinPerKg * ibw],
-      girMaxMgKgMin: 4.0,
-      fluidMlDayRange: [30 * anthro.adjustedBw25Kg, 35 * anthro.adjustedBw25Kg],
-      dosingBasisNote:
-        options.useSccmIcuObesityAbw && anthro.bmiKgPerM2 <= 50
-          ? 'SCCM/ASPEN ICU Obesity: 11-14 kcal/kg ABW; 2.0-2.5 g/kg IBW protein.'
-          : 'ASPEN Obesity: 22-25 kcal/kg IBW; 2.0-2.5 g/kg IBW protein.',
-    };
-  }
-
-  if (context.cohort === 'adult_crrt') {
-    const baseGKg = options.crrtBaseProteinGKgDay ?? 2.0;
-    const targetGKg = Math.min(2.5, baseGKg + 0.2);
+  const modifiers = getEffectiveAdultModifiers(context, anthro.isObese);
+  if (modifiers.length === 0) {
+    const stableGuideline = ADULT_COHORT_DOSING_GUIDELINES[0]!;
+    const wt = anthro.effectiveDosingWeightKg;
     return {
       energyKcalDayRange: [
-        adultGuideline.energyKcalKgDayRange[0] * wt,
-        adultGuideline.energyKcalKgDayRange[1] * wt,
+        stableGuideline.energyKcalKgDayRange[0] * wt,
+        stableGuideline.energyKcalKgDayRange[1] * wt,
       ],
-      proteinGramsDayRange: [targetGKg * wt, 2.5 * wt],
-      girMaxMgKgMin: adultGuideline.girMaxMgKgMin,
+      proteinGramsDayRange: [
+        stableGuideline.proteinGKgDayRange[0] * wt,
+        stableGuideline.proteinGKgDayRange[1] * wt,
+      ],
+      girMaxMgKgMin: stableGuideline.girMaxMgKgMin,
       fluidMlDayRange: [
-        adultGuideline.fluidMlKgDayRange[0] * wt,
-        adultGuideline.fluidMlKgDayRange[1] * wt,
+        stableGuideline.fluidMlKgDayRange[0] * wt,
+        stableGuideline.fluidMlKgDayRange[1] * wt,
       ],
-      dosingBasisNote: 'CRRT: base protein + 0.2 g/kg/d (capped at 2.5 g/kg/d).',
+      dosingBasisNote: stableGuideline.dosingWeightNote,
+      activeModifiers: [],
     };
   }
 
-  if (context.cohort === 'adult_refeeding_risk') {
-    const day1ChoCap = context.isSevereRefeedingRisk ? 100 : 150;
-    const energyLow = context.isSevereRefeedingRisk ? 10 * wt : 10 * wt;
-    const energyHigh = context.isSevereRefeedingRisk ? 15 * wt : 20 * wt;
+  const candidates = modifiers.map((mod) => buildModifierCandidate(mod, anthro, options));
+
+  if (candidates.length === 1) {
+    const single = candidates[0]!;
     return {
-      energyKcalDayRange: [energyLow, energyHigh],
-      proteinGramsDayRange: [
-        adultGuideline.proteinGKgDayRange[0] * wt,
-        adultGuideline.proteinGKgDayRange[1] * wt,
-      ],
-      girMaxMgKgMin: adultGuideline.girMaxMgKgMin,
-      fluidMlDayRange: [
-        adultGuideline.fluidMlKgDayRange[0] * wt,
-        adultGuideline.fluidMlKgDayRange[1] * wt,
-      ],
-      day1ChoCapGrams: day1ChoCap,
-      dosingBasisNote: context.isSevereRefeedingRisk
-        ? 'Severe Refeeding Day 1: 10-15 kcal/kg/d, <= 100 g/d total CHO (incl. IV drips) + Thiamine 100 mg.'
-        : 'Refeeding Risk Day 1: 10-20 kcal/kg/d, 100-150 g/d total CHO (incl. IV drips) + Thiamine 100 mg.',
+      energyKcalDayRange: single.energyRange,
+      proteinGramsDayRange: single.proteinRange,
+      girMaxMgKgMin: single.girMax,
+      fluidMlDayRange: single.fluidRange,
+      ...(single.day1ChoCap !== undefined ? { day1ChoCapGrams: single.day1ChoCap } : {}),
+      dosingBasisNote: single.note,
+      activeModifiers: modifiers,
     };
   }
+
+  // Multi-modifier deterministic resolution: strictest safety ceiling wins
+  const hasRefeeding = modifiers.includes('adult_refeeding_risk');
+  const maxEnergy = Math.min(...candidates.map((c) => c.energyRange[1]));
+  const refeedingCand = candidates.find((c) => c.mod === 'adult_refeeding_risk');
+  const minEnergy =
+    hasRefeeding && refeedingCand
+      ? Math.min(maxEnergy, refeedingCand.energyRange[0])
+      : Math.min(maxEnergy, Math.max(...candidates.map((c) => c.energyRange[0])));
+
+  const girMaxMgKgMin = Math.min(...candidates.map((c) => c.girMax));
+  const choCaps = candidates
+    .map((c) => c.day1ChoCap)
+    .filter((v): v is number => v !== undefined);
+  const day1ChoCapGrams = choCaps.length > 0 ? Math.min(...choCaps) : undefined;
+
+  const maxFluid = Math.min(...candidates.map((c) => c.fluidRange[1]));
+  const hasFluidRestriction = modifiers.some(
+    (m) =>
+      m === 'adult_heart_failure' ||
+      m === 'adult_ckd_hd' ||
+      m === 'adult_hepatic' ||
+      m === 'adult_aki' ||
+      m === 'adult_refeeding_risk',
+  );
+  const minFluid = hasFluidRestriction
+    ? Math.min(maxFluid, Math.min(...candidates.map((c) => c.fluidRange[0])))
+    : Math.min(maxFluid, Math.max(...candidates.map((c) => c.fluidRange[0])));
+
+  const hasCrrt = modifiers.includes('adult_crrt');
+  const restrictiveProteinMods = candidates.filter(
+    (c) => c.mod === 'adult_ckd_hd' || c.mod === 'adult_heart_failure',
+  );
+  let maxProtein =
+    !hasCrrt && restrictiveProteinMods.length > 0
+      ? Math.min(...restrictiveProteinMods.map((c) => c.proteinRange[1]))
+      : Math.max(...candidates.map((c) => c.proteinRange[1]));
+
+  if (hasRefeeding && maxEnergy > 0) {
+    maxProtein = Math.min(maxProtein, (0.85 * maxEnergy) / 4);
+  }
+  const minProtein = Math.min(
+    maxProtein,
+    Math.max(...candidates.map((c) => c.proteinRange[0])),
+  );
+
+  // Conflict detection when active modifiers pull in opposite directions
+  const hypermetabolicSet = new Set<AdultDiseaseModifier>([
+    'adult_icu_sepsis_trauma',
+    'adult_tbi',
+    'adult_burns',
+    'adult_open_abdomen',
+    'adult_high_output_ecf',
+  ]);
+  const fluidRestrictiveSet = new Set<AdultDiseaseModifier>([
+    'adult_heart_failure',
+    'adult_ckd_hd',
+    'adult_hepatic',
+    'adult_aki',
+  ]);
+  const highFluidSet = new Set<AdultDiseaseModifier>([
+    'adult_burns',
+    'adult_high_output_ecf',
+    'adult_open_abdomen',
+  ]);
+  const hypercatabolicProteinSet = new Set<AdultDiseaseModifier>([
+    'adult_icu_sepsis_trauma',
+    'adult_tbi',
+    'adult_burns',
+    'adult_open_abdomen',
+    'adult_high_output_ecf',
+    'adult_obese',
+  ]);
+
+  const clauses: string[] = [];
+  if (hasRefeeding && modifiers.some((m) => hypermetabolicSet.has(m))) {
+    clauses.push(
+      'Refeeding Day-1 cap (≤20 kcal/kg, ≤150 g Dex) overrides hypermetabolic energy target',
+    );
+  } else if (
+    !hasRefeeding &&
+    modifiers.includes('adult_obese') &&
+    modifiers.some((m) => highFluidSet.has(m))
+  ) {
+    clauses.push('Hypocaloric obesity ceiling overrides hypermetabolic kcal range');
+  }
+
+  if (
+    modifiers.some((m) => fluidRestrictiveSet.has(m)) &&
+    modifiers.some((m) => highFluidSet.has(m))
+  ) {
+    clauses.push('Fluid restriction ceiling overrides high-output/resuscitation fluid range');
+  }
+
+  if (hasCrrt && (modifiers.includes('adult_ckd_hd') || modifiers.includes('adult_aki'))) {
+    clauses.push(
+      'CRRT high-protein target overrides non-CRRT renal protein cap (verify active RRT modality)',
+    );
+  } else if (
+    !hasCrrt &&
+    restrictiveProteinMods.length > 0 &&
+    modifiers.some((m) => hypercatabolicProteinSet.has(m))
+  ) {
+    clauses.push('Restrictive protein ceiling caps hypercatabolic protein target');
+  }
+
+  const conflictBadge =
+    clauses.length > 0
+      ? `Modifier conflict resolved (strictest ceiling): ${clauses.join(' • ')}`
+      : undefined;
 
   return {
-    energyKcalDayRange: [
-      adultGuideline.energyKcalKgDayRange[0] * wt,
-      adultGuideline.energyKcalKgDayRange[1] * wt,
-    ],
-    proteinGramsDayRange: [
-      adultGuideline.proteinGKgDayRange[0] * wt,
-      adultGuideline.proteinGKgDayRange[1] * wt,
-    ],
-    girMaxMgKgMin: adultGuideline.girMaxMgKgMin,
-    fluidMlDayRange: [
-      adultGuideline.fluidMlKgDayRange[0] * wt,
-      adultGuideline.fluidMlKgDayRange[1] * wt,
-    ],
-    dosingBasisNote: adultGuideline.dosingWeightNote,
+    energyKcalDayRange: [minEnergy, maxEnergy],
+    proteinGramsDayRange: [minProtein, maxProtein],
+    girMaxMgKgMin,
+    fluidMlDayRange: [minFluid, maxFluid],
+    ...(day1ChoCapGrams !== undefined ? { day1ChoCapGrams } : {}),
+    dosingBasisNote: `Active modifiers (${candidates.map((c) => c.label).join(' + ')}): resolved via strictest safety ceiling.`,
+    activeModifiers: modifiers,
+    ...(conflictBadge ? { conflictBadge } : {}),
   };
 }

@@ -1,6 +1,7 @@
 import { COMPOUNDING_BASE_STOCKS } from '../data/baseStocksCatalog';
 import { ILE_CATALOG } from '../data/ileCatalog';
 import { MCB_2_CHAMBER_CATALOG, MCB_3_CHAMBER_CATALOG } from '../data/mcbCatalog';
+import { TRACE_ELEMENT_CATALOG } from '../data/micronutrientCatalog';
 import type { IbwFormula } from '../types/pn';
 import type {
   InstitutionalFormularyProfile,
@@ -32,6 +33,7 @@ export const VALID_ADULT_MVI_IDS = [
   'mvi-12-no-vit-k',
 ] as const;
 export const VALID_TRACE_IDS = ['tralement'] as const;
+export const VALID_TRACE_CATALOG_IDS: readonly string[] = TRACE_ELEMENT_CATALOG.map((t) => t.id);
 export const VALID_IBW_FORMULAS: readonly IbwFormula[] = [
   'hamwi_metric',
   'hamwi_us_lb',
@@ -46,7 +48,33 @@ const VALID_DEXTROSE_SET = new Set<string>(VALID_DEXTROSE_IDS);
 const VALID_KPHOS_SET = new Set<string>(VALID_KPHOS_IDS);
 const VALID_ADULT_MVI_SET = new Set<string>(VALID_ADULT_MVI_IDS);
 const VALID_TRACE_SET = new Set<string>(VALID_TRACE_IDS);
+const VALID_TRACE_CATALOG_SET = new Set<string>(VALID_TRACE_CATALOG_IDS);
 const VALID_IBW_SET = new Set<string>(VALID_IBW_FORMULAS);
+
+/**
+ * Safely migrates legacy single-string or array trace-element selections
+ * from localStorage or older formulary profiles without crashing.
+ */
+export function migrateTraceElementSelection(raw: unknown): string[] {
+  const candidates =
+    typeof raw === 'string'
+      ? [raw]
+      : Array.isArray(raw)
+        ? raw
+        : [];
+  const seen = new Set<string>();
+  const valid: string[] = [];
+  for (const entry of candidates) {
+    if (typeof entry !== 'string') continue;
+    const trimmed = entry.trim();
+    if (!trimmed || trimmed === 'none' || seen.has(trimmed)) continue;
+    if (VALID_TRACE_CATALOG_SET.has(trimmed)) {
+      seen.add(trimmed);
+      valid.push(trimmed);
+    }
+  }
+  return valid;
+}
 
 const ALLOWED_TOP_LEVEL_KEYS = new Set<string>([
   'schemaVersion',
@@ -58,6 +86,7 @@ const ALLOWED_TOP_LEVEL_KEYS = new Set<string>([
   'potassiumPhosphateStockId',
   'defaultAdultMviId',
   'defaultTraceId',
+  'defaultTraceIds',
   'ibwFormula',
   'noteTemplateStatements',
 ]);
@@ -309,6 +338,11 @@ export function validateAndNormalizeFormularyProfile(
   );
   if (!pharmacyVerificationDisclaimer.ok) return pharmacyVerificationDisclaimer;
 
+  const normalizedTraceIds =
+    raw.defaultTraceIds !== undefined
+      ? migrateTraceElementSelection(raw.defaultTraceIds)
+      : undefined;
+
   return {
     ok: true,
     profile: {
@@ -323,6 +357,7 @@ export function validateAndNormalizeFormularyProfile(
       defaultAdultMviId:
         raw.defaultAdultMviId as InstitutionalFormularyProfile['defaultAdultMviId'],
       defaultTraceId: raw.defaultTraceId as InstitutionalFormularyProfile['defaultTraceId'],
+      ...(normalizedTraceIds !== undefined ? { defaultTraceIds: normalizedTraceIds } : {}),
       ibwFormula: raw.ibwFormula as IbwFormula,
       noteTemplateStatements: {
         headerStatement: headerStatement.value,

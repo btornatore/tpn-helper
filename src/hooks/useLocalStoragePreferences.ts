@@ -31,16 +31,17 @@ export const DEFAULT_FORMULARY_PROFILE: InstitutionalFormularyProfile = {
   potassiumPhosphateStockId: 'kphos-3mmol-4.4k',
   defaultAdultMviId: 'infuvite-adult',
   defaultTraceId: 'tralement',
+  defaultTraceIds: ['tralement'],
   ibwFormula: 'hamwi_metric',
   noteTemplateStatements: {
-    headerStatement: 'ASPEN Parenteral Nutrition Order & Clinical Assessment (Zero-PHI)',
+    headerStatement: 'Parenteral Nutrition Order & Clinical Assessment (Zero-PHI)',
     indicationPrefix: 'PN Indication & Clinical Summary:',
     monitoringStatement:
       'Monitor daily BMP, Mg, Phos, capillary BG q6h (or per ICU protocol), weekly TG, and LFTs/bilirubin.',
     filterAndHangTimeFooter:
       'Filter & Hang Time: Single 1.2-micron air-eliminating in-line filter (DEHP-free tubing). Max hang time: 24 hr for PN/TNA; 12 hr per container for separate ILE.',
     pharmacyVerificationDisclaimer:
-      'Decision-support only; final Ca-Phos solubility curves, TNA stability, and Y-site compatibility require institutional pharmacist verification.',
+      'Independent clinical decision-support tool using published ASPEN literature and US FDA DailyMed PIs strictly as references (not ASPEN-endorsed); final Ca-Phos solubility, TNA stability, and Y-site compatibility require institutional pharmacist verification.',
   },
 };
 

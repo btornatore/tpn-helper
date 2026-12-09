@@ -33,7 +33,7 @@ export const Header: React.FC<HeaderProps> = ({
                 Adult v1.0
               </span>
               <span className="hidden rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-medium text-emerald-800 sm:inline-block dark:bg-emerald-950/70 dark:text-emerald-300">
-                US ASPEN + FDA DailyMed
+                US Clinical Reference (ASPEN / FDA DailyMed)
               </span>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">

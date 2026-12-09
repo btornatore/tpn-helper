@@ -1,3 +1,4 @@
+import { formatElectrolyteSaltSummaryMeqPrimary } from '../engine/electrolyteBalancer';
 import type { PnCalculationBundle } from '../hooks/usePnCalculation';
 import type { PatientClinicalContext, PatientCohort, DosingWeightBasis } from '../types/pn';
 import type { NoteTemplateStatements } from '../types/preferences';
@@ -51,12 +52,15 @@ const ICU_COHORTS: ReadonlySet<PatientCohort> = new Set([
 ]);
 
 export function resolveActiveNoteProfile(
-  context: Pick<PatientClinicalContext, 'cohort' | 'route'>,
+  context: Pick<PatientClinicalContext, 'cohort' | 'route' | 'activeModifiers'>,
 ): NoteProfileId {
   if (context.route === 'peripheral' || context.route === 'midline') {
     return 'adult_peripheral';
   }
-  if (ICU_COHORTS.has(context.cohort)) {
+  if (
+    ICU_COHORTS.has(context.cohort) ||
+    Boolean(context.activeModifiers?.some((m) => ICU_COHORTS.has(m)))
+  ) {
     return 'adult_icu';
   }
   return 'adult_central';
@@ -102,7 +106,8 @@ export const PN_NOTE_TOKENS: NoteTokenDefinition[] = [
   // Electrolytes & Additives (Tier 1 Raw)
   { key: 'electrolytes_summary', label: 'Electrolytes & Salts', category: 'Electrolytes & Additives', example: 'KPhos 10.00 mL, KCl 21.0 mL, NaCl 17.5 mL...', tier: 'raw' },
   { key: 'acid_base_summary', label: 'Acid-Base (Cl:Ac)', category: 'Electrolytes & Additives', example: 'Added Cl 40.0 mEq, Added Ac 40.0 mEq', tier: 'raw' },
-  { key: 'additives_summary', label: 'MVI, Trace & Additives', category: 'Electrolytes & Additives', example: 'MVI infuvite-adult (10 mL) | Trace tralement (1 mL)', tier: 'raw' },
+  { key: 'additives_summary', label: 'MVI, Trace & Additives', category: 'Electrolytes & Additives', example: 'MVI infuvite-adult (10 mL) | Trace: Tralement (1.0 mL)', tier: 'raw' },
+  { key: 'additives_table_md', label: 'Additives Markdown Table', category: 'Electrolytes & Additives', example: '| Category | Ingredient | Dose | ... |', tier: 'raw' },
   { key: 'insulin_guidance', label: 'In-Bag Insulin Guidance', category: 'Electrolytes & Additives', example: 'Regular Insulin 20 units in bag (ICR 1 unit/12.5 g dex)', tier: 'raw' },
 
   // Safety & Monitoring (Tier 1 Raw)
@@ -248,11 +253,11 @@ function createAdultCentralBlocks(): NoteLayoutConfig {
       },
       {
         id: 'electrolytes_additives',
-        title: 'Electrolytes, Acid-Base & Additives',
+        title: 'Acid-Base, Electrolytes & Additives',
         enabled: true,
         isBuiltIn: true,
         template:
-          'Electrolytes: {{electrolytes_summary}}\nAcid-Base: {{acid_base_summary}}\nAdditives: {{additives_summary}}\nIn-Bag Insulin: {{insulin_guidance}}',
+          'Acid-Base: {{acid_base_summary}}\nMicronutrients & Additives: {{additives_summary}}\nIn-Bag Insulin: {{insulin_guidance}}',
       },
       {
         id: 'safety_alerts',
@@ -303,11 +308,11 @@ function createAdultIcuBlocks(): NoteLayoutConfig {
       },
       {
         id: 'glycemic_electrolytes',
-        title: 'Electrolytes, Acid-Base & Glycemic Control',
+        title: 'Acid-Base, Additives & Glycemic Control',
         enabled: true,
         isBuiltIn: true,
         template:
-          'Electrolytes: {{electrolytes_summary}}\nAcid-Base: {{acid_base_summary}}\nAdditives: {{additives_summary}}\nGlycemic / Insulin: {{insulin_guidance}}',
+          'Acid-Base: {{acid_base_summary}}\nMicronutrients & Additives: {{additives_summary}}\nGlycemic / Insulin: {{insulin_guidance}}',
       },
       {
         id: 'safety_alerts',
@@ -359,11 +364,11 @@ function createPeripheralPpnBlocks(): NoteLayoutConfig {
       },
       {
         id: 'electrolytes_additives',
-        title: 'Electrolytes & Additives',
+        title: 'Acid-Base & Additives',
         enabled: true,
         isBuiltIn: true,
         template:
-          'Electrolytes: {{electrolytes_summary}}\nAcid-Base: {{acid_base_summary}}\nAdditives: {{additives_summary}}',
+          'Acid-Base: {{acid_base_summary}}\nMicronutrients & Additives: {{additives_summary}}',
       },
       {
         id: 'safety_alerts',
@@ -419,7 +424,7 @@ function createSoapConciseBlocks(): NoteLayoutConfig {
         enabled: true,
         isBuiltIn: true,
         template:
-          'P: Initiate/continue {{pn_bag_schedule}}.\nCycling: {{cyclic_ramp_phrase}}\nSeparate ILE: {{separate_ile_phrase}}\nElectrolytes: {{electrolytes_summary}}\nAdditives: {{additives_summary}}\nIn-Bag Insulin: {{insulin_guidance}}',
+          'P: Initiate/continue {{pn_bag_schedule}}.\nCycling: {{cyclic_ramp_phrase}}\nSeparate ILE: {{separate_ile_phrase}}\nAcid-Base: {{acid_base_summary}}\nMicronutrients & Additives: {{additives_summary}}\nIn-Bag Insulin: {{insulin_guidance}}',
       },
       {
         id: 'monitoring',
@@ -503,7 +508,9 @@ export function buildPnNoteTokens(
   const cyclingProtocol = isCyclic
     ? calc.cyclingResult.protocol === 'stanford_2hr_ramp'
       ? 'Stanford 2h Ramp'
-      : '1h Half-Rate Taper'
+      : calc.cyclingResult.protocol === 'ramp_2hr_up_1hr_down'
+        ? '2h Up / 1h Down Ramp'
+        : '1h Half-Rate Taper'
     : '';
   const peakRateMlHr = isCyclic ? calc.cyclingResult.peakRateMlHr.toFixed(1) : '';
   const peakGirMgKgMin = isCyclic ? calc.cyclingResult.peakGirMgKgMin.toFixed(2) : '';
@@ -529,7 +536,7 @@ export function buildPnNoteTokens(
 
   if (calc.customResult) {
     const s = calc.customResult.electrolyteBreakdown;
-    electrolytesSummary = `KPhos ${s.kPhosMl.toFixed(2)} mL, NaPhos ${s.naPhosMl.toFixed(2)} mL, KCl ${s.kClMl.toFixed(2)} mL, KAc ${s.kAcetateMl.toFixed(2)} mL, NaCl ${s.naClMl.toFixed(2)} mL, NaAc ${s.naAcetateMl.toFixed(2)} mL, MgSO4 ${s.mgSulfateMl.toFixed(2)} mL, CaGluc ${s.caGluconateMl.toFixed(2)} mL`;
+    electrolytesSummary = formatElectrolyteSaltSummaryMeqPrimary(s);
     acidBaseSummary = `Added Cl ${s.addedSaltChlorideMeq.toFixed(1)} mEq, Added Ac ${s.addedSaltAcetateMeq.toFixed(1)} mEq, Total Ac (incl. AA) ${s.totalAcetateMeq.toFixed(1)} mEq`;
   } else if (calc.mcb2Result) {
     const m = calc.mcb2Result;
@@ -572,8 +579,14 @@ export function buildPnNoteTokens(
         ? 'Custom 3-in-1 TNA'
         : 'Custom 2-in-1';
 
+  const activeMods = calc.effectiveContext.activeModifiers;
+  const cohortDisplay =
+    activeMods && activeMods.length > 0
+      ? activeMods.map((m) => COHORT_LABELS[m] ?? m).join(' + ')
+      : (COHORT_LABELS[calc.effectiveContext.cohort] ?? calc.effectiveContext.cohort);
+
   return {
-    cohort: COHORT_LABELS[calc.effectiveContext.cohort] ?? calc.effectiveContext.cohort,
+    cohort: cohortDisplay,
     dosing_weight_kg: wt.toFixed(1),
     dosing_weight_basis:
       WEIGHT_BASIS_LABELS[calc.effectiveContext.dosingWeightBasis] ??
@@ -608,6 +621,7 @@ export function buildPnNoteTokens(
     electrolytes_summary: electrolytesSummary,
     acid_base_summary: acidBaseSummary,
     additives_summary: calc.additivesSummary,
+    additives_table_md: calc.additivesTableMarkdown,
     insulin_guidance: insulinGuidance,
     alerts_summary: alertsSummary,
     ca_phos_status: caPhosStatus,

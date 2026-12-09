@@ -187,7 +187,7 @@ export const LiveGuardrailRail: React.FC<LiveGuardrailRailProps> = ({
       {alerts.length === 0 ? (
         <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200">
           <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-          <span>No active ASPEN or FDA PI safety guardrail violations detected.</span>
+          <span>No active clinical reference or FDA PI safety guardrail violations detected.</span>
         </div>
       ) : (
         <div className="space-y-2">

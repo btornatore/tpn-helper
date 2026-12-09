@@ -18,6 +18,20 @@ export type PatientCohort =
   | 'term_neonate_infant'
   | 'preterm_neonate';
 
+export type AdultDiseaseModifier =
+  | 'adult_icu_sepsis_trauma'
+  | 'adult_tbi'
+  | 'adult_burns'
+  | 'adult_open_abdomen'
+  | 'adult_high_output_ecf'
+  | 'adult_obese'
+  | 'adult_aki'
+  | 'adult_ckd_hd'
+  | 'adult_crrt'
+  | 'adult_hepatic'
+  | 'adult_heart_failure'
+  | 'adult_refeeding_risk';
+
 export type VascularAccessRoute = 'peripheral' | 'midline' | 'central';
 
 export type PnDeliveryModality =
@@ -31,6 +45,7 @@ export type McbSizingMethod = 'energy' | 'protein' | 'dextrose' | 'volume';
 export type CyclingProtocol =
   | 'continuous_24h'
   | 'stanford_2hr_ramp'
+  | 'ramp_2hr_up_1hr_down'
   | 'adult_1hr_halfrate';
 
 export type AllergenFlag = 'egg' | 'soybean' | 'peanut' | 'fish';
@@ -77,6 +92,7 @@ export interface ConcomitantInfusions {
 
 export interface PatientClinicalContext {
   cohort: PatientCohort;
+  activeModifiers?: AdultDiseaseModifier[];
   ageYears: number;
   gestationalAgeWeeks?: number;
   sex: Sex;
@@ -106,11 +122,17 @@ export interface ElectrolyteTargets {
   preferSodiumPhosphate: boolean;
 }
 
+export interface TraceElementOrderItem {
+  productId: string;
+  doseMl: number;
+}
+
 export interface AdditiveOrders {
   multivitaminId: string;
   multivitaminVolumeMl: number;
   traceElementId: string;
   traceElementVolumeMl: number;
+  traceElementOrders?: TraceElementOrderItem[];
   extraZincMg: number;
   extraSeleniumMcg: number;
   regularInsulinUnits: number;
@@ -211,6 +233,7 @@ export interface ElectrolyteSaltBreakdown {
   unfulfilledSodiumShortfallMeq: number;
   unfulfilledPotassiumShortfallMeq: number;
   coupledCationFloorExceeded: boolean;
+  distinctSaltCount: number;
 }
 
 export interface CyclingScheduleStep {
@@ -239,7 +262,9 @@ export interface CyclingResult {
 export interface InsulinTitrationResult {
   recommendedInitialIcrUnitsPerGramDex: number;
   recommendedInitialUnits: number;
+  unroundedInitialUnits: number;
   recommendedTitratedUnits: number;
+  unroundedTitratedUnits: number;
   titrationAction: 'hold_pn' | 'zero' | 'reduce_50_or_remove' | 'reduce_20' | 'maintain_icr' | 'increase' | 'avoid_routine_preterm';
   rationale: string;
 }

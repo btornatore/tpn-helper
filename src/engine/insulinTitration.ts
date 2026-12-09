@@ -1,7 +1,13 @@
-import type { InsulinTitrationResult, PatientCohort } from '../types/pn';
+import type {
+  AdultDiseaseModifier,
+  InsulinTitrationResult,
+  PatientCohort,
+} from '../types/pn';
+import { isPediatricOrNeonatalCohort } from './dosingTargets';
 
 export interface InsulinRecommendationInput {
   cohort: PatientCohort;
+  activeModifiers?: AdultDiseaseModifier[];
   baselineGlucoseMgPerDl?: number;
   hba1cPercent?: number;
   isDiabetesOrHighRiskInsulin?: boolean;
@@ -30,7 +36,9 @@ export function calculateInsulinRecommendation(
     return {
       recommendedInitialIcrUnitsPerGramDex: 0,
       recommendedInitialUnits: 0,
+      unroundedInitialUnits: 0,
       recommendedTitratedUnits: 0,
+      unroundedTitratedUnits: 0,
       titrationAction: 'avoid_routine_preterm',
       rationale:
         '2023 ASPEN Preterm Guidelines Q12 advise AGAINST routine insulin addition to PN for growth.',
@@ -41,19 +49,25 @@ export function calculateInsulinRecommendation(
     return {
       recommendedInitialIcrUnitsPerGramDex: 0,
       recommendedInitialUnits: 0,
+      unroundedInitialUnits: 0,
       recommendedTitratedUnits: 0,
+      unroundedTitratedUnits: 0,
       titrationAction: 'hold_pn',
       rationale:
         'Baseline BG > 300 mg/dL: HOLD PN initiation until BG is treated and < 200 mg/dL.',
     };
   }
 
+  const icuSet = new Set<string>([
+    'adult_icu_sepsis_trauma',
+    'adult_tbi',
+    'adult_burns',
+    'adult_open_abdomen',
+    'adult_crrt',
+  ]);
   const isIcu =
-    input.cohort === 'adult_icu_sepsis_trauma' ||
-    input.cohort === 'adult_tbi' ||
-    input.cohort === 'adult_burns' ||
-    input.cohort === 'adult_open_abdomen' ||
-    input.cohort === 'adult_crrt';
+    icuSet.has(input.cohort) ||
+    Boolean(input.activeModifiers?.some((m) => icuSet.has(m)));
 
   const isHighRisk = Boolean(
     input.isDiabetesOrHighRiskInsulin ||
@@ -80,8 +94,10 @@ export function calculateInsulinRecommendation(
   }
 
   const rawInitialUnits = input.currentDextroseGrams * initialIcr;
+  const isAdult = !isPediatricOrNeonatalCohort(input.cohort);
+  const shouldRound5 = input.roundToNearest5Units ?? isAdult;
   const round5 = (u: number) =>
-    input.roundToNearest5Units ? Math.round(u / 5) * 5 : u;
+    shouldRound5 ? Math.round(u / 5) * 5 : u;
 
   // Daily titration if previous bag insulin is provided
   if (input.previousBagInsulinUnits !== undefined && bg !== undefined) {
@@ -94,11 +110,14 @@ export function calculateInsulinRecommendation(
     const dexScale = prevDex > 0 ? input.currentDextroseGrams / prevDex : 1;
 
     if (bg < 90) {
-      const reduced = round5(pni * 0.5 * dexScale);
+      const unrounded = pni * 0.5 * dexScale;
+      const reduced = round5(unrounded);
       return {
         recommendedInitialIcrUnitsPerGramDex: initialIcr,
         recommendedInitialUnits: round5(rawInitialUnits),
+        unroundedInitialUnits: rawInitialUnits,
         recommendedTitratedUnits: reduced,
+        unroundedTitratedUnits: unrounded,
         titrationAction: 'reduce_50_or_remove',
         rationale:
           'BG < 90 mg/dL: reduce PN Regular Insulin by 50% (or remove entirely).',
@@ -106,22 +125,28 @@ export function calculateInsulinRecommendation(
     }
 
     if (bg <= 115) {
-      const reduced = round5(pni * 0.8 * dexScale);
+      const unrounded = pni * 0.8 * dexScale;
+      const reduced = round5(unrounded);
       return {
         recommendedInitialIcrUnitsPerGramDex: initialIcr,
         recommendedInitialUnits: round5(rawInitialUnits),
+        unroundedInitialUnits: rawInitialUnits,
         recommendedTitratedUnits: reduced,
+        unroundedTitratedUnits: unrounded,
         titrationAction: 'reduce_20',
         rationale: 'BG 91-115 mg/dL: reduce PN Regular Insulin by 20%.',
       };
     }
 
     if (bg <= 160) {
-      const maintained = round5(pni * dexScale);
+      const unrounded = pni * dexScale;
+      const maintained = round5(unrounded);
       return {
         recommendedInitialIcrUnitsPerGramDex: initialIcr,
         recommendedInitialUnits: round5(rawInitialUnits),
+        unroundedInitialUnits: rawInitialUnits,
         recommendedTitratedUnits: maintained,
+        unroundedTitratedUnits: unrounded,
         titrationAction: 'maintain_icr',
         rationale: 'BG 116-160 mg/dL: maintain current ICR when advancing CHO.',
       };
@@ -147,7 +172,9 @@ export function calculateInsulinRecommendation(
     return {
       recommendedInitialIcrUnitsPerGramDex: newIcr,
       recommendedInitialUnits: round5(rawInitialUnits),
+      unroundedInitialUnits: rawInitialUnits,
       recommendedTitratedUnits: finalUnits,
+      unroundedTitratedUnits: scaled,
       titrationAction: 'increase',
       rationale: `BG ${bg} mg/dL: New base = ${pni} + ${(p * 100).toFixed(0)}% * (${pni} + ${cfi}) = ${adjustedBase.toFixed(2)} u; scaled to ${input.currentDextroseGrams} g Dex = ${scaled.toFixed(2)} u.`,
     };
@@ -162,11 +189,13 @@ export function calculateInsulinRecommendation(
   return {
     recommendedInitialIcrUnitsPerGramDex: initialIcr,
     recommendedInitialUnits: finalInitialUnits,
+    unroundedInitialUnits: rawInitialUnits,
     recommendedTitratedUnits: finalInitialUnits,
+    unroundedTitratedUnits: rawInitialUnits,
     titrationAction: finalInitialUnits > 0 ? 'increase' : 'zero',
     rationale:
       (finalInitialUnits > 0
-        ? `Initial ICR 1:${Math.round(1 / initialIcr)} -> ${finalInitialUnits.toFixed(1)} units Regular Insulin.`
+        ? `Initial ICR 1:${Math.round(1 / initialIcr)} -> ${finalInitialUnits.toFixed(0)} units Regular Insulin (unrounded ${rawInitialUnits.toFixed(1)} u).`
         : 'No initial PN Regular Insulin indicated at current BG.') + sorptionNote,
   };
 }

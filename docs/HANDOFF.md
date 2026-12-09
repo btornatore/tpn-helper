@@ -2,7 +2,60 @@
 
 ---
 
-## Current Status: Phase 5 Complete (`v1.0` Release Ready) — Ready for Phase 6 (`v1.1` Pediatric & NICU)
+## Current Status: v1.1 Pass 2 Complete (Multi-Trace Additives, ASPEN Reference Wording, Lab Audit & Streamlined Notes)
+
+---
+
+## v1.1 Pass 2 Summary (UI, Micronutrient Additives, Compliance Wording, Lab Audit & Streamlined Notes)
+
+### 1. Completed Updates & Files Modified
+1. **Multiple Micronutrient Additives:**
+   - `src/types/pn.ts`, `src/types/preferences.ts` — Added `TraceElementOrderItem`, `AdditiveOrders.traceElementOrders?: TraceElementOrderItem[]`, and `InstitutionalFormularyProfile.defaultTraceIds?: string[]`.
+   - `src/engine/customCompounding.ts`, `src/engine/safetyGuardrails.ts` — Added `getEffectiveTraceElementOrders`, `hasMultipleMultiTraceBases`, and `formatTraceElementOrderLabel`; updated `calculateAdditiveVolumes` to sum across multiple trace items and updated `CHOLESTASIS_TRACE_HOLD` to inspect active trace items (allowing individual-only `zinc-sulfate` + `selenious-acid` without triggering cholestasis hold).
+   - `src/utils/formularyShare.ts`, `src/hooks/useLocalStoragePreferences.ts` — Added `migrateTraceElementSelection` for safe migration of legacy single-string or array `localStorage` trace values.
+   - `src/components/electrolytes/AdditivesAndInsulinCard.tsx`, `src/App.tsx`, `src/note-blocks/pnSampleData.ts` — Replaced single trace dropdown with multi-select additive list (duplicate prevention, amber warning when `>1` multi-trace base is selected, 1-click Cholestasis Zn+Se switch).
+2. **ASPEN Reference Wording Cleanup:**
+   - `index.html`, `README.md`, `src/components/layout/Header.tsx`, `src/components/layout/ClinicalDisclaimerBanner.tsx`, `src/components/patient/PatientAssessmentCard.tsx`, `src/components/regimen/RegimenBuilderCard.tsx`, `src/components/cycling/CyclicRampPanel.tsx`, `src/components/safety/LiveGuardrailRail.tsx`, `src/components/output/EhrOrderPreview.tsx`, `src/App.tsx`, `src/hooks/useLocalStoragePreferences.ts` — Clarified that published ASPEN literature and US FDA DailyMed PIs are used strictly as clinical references with zero implication of ASPEN authorship, sponsorship, or endorsement.
+3. **Lab Entry Step Audit & Streamlining (`src/components/patient/PatientAssessmentCard.tsx`, `src/App.tsx`):**
+   - **Logic-Driving Labs Retained in UI (11 fields):** `sodiumMeqPerL`, `chlorideMeqPerL`, `bicarbonateMeqPerL` (Anion Gap + `Cl:Acetate` ratio); `potassiumMeqPerL`, `phosphorusMgPerDl`, `magnesiumMgPerDl` (Refeeding check); `glucoseMgPerDl` (BG > 300 hold + Insulin titration); `triglyceridesMgPerDl` (TG > 400 hold / > 1000 contraindication); `totalBilirubinMgPerDl`, `directBilirubinMgPerDl` (Cholestasis trace hold); `alkalinePhosphataseUPerL` (Isolated AlkPhos pearl). *(Optional type fields `albuminGPerDl` and `hba1cPercent` remain supported in engine/types).*
+   - **Dead-Weight / Display-Only Labs Removed from UI:** `calciumMgPerDl` (drove zero engine logic/alerts), alongside hidden `ionizedCalciumMgPerDl`, `bunMgPerDl`, `creatinineMgPerDl`, `ggtUPerL`.
+   - Made lab entry an optional collapsible drawer (`showLabsDrawer` collapsed by default) and initialized `createInitialPatientContext().labs` to `{}`.
+4. **Progress Note Overhaul & Copyable Markdown Additives Table:**
+   - `src/engine/noteFormatter.ts`, `src/hooks/usePnCalculation.ts`, `src/note-blocks/pnRegistry.ts`, `src/components/output/ProgressNoteBuilder.tsx`, `src/App.tsx` — Streamlined ADIME/SOAP prose, added `formatAdditivesMarkdownTable` + `additives_table_md` token, rendered active disease-state modifiers and multi-trace additives cleanly across EHR Order & Notes, and added a dedicated **"Electrolytes (mEq) & Micronutrient Additives Table (Markdown)"** preview with **"Copy Additives Table"** and **"Include in Copied Note"** toggle.
+
+### 2. Verification Proof
+- **`npx.cmd tsc --noEmit`:** **PASSED** (`exit code 0`).
+- **`npx.cmd vitest run` (`BypassSandbox: true`):** **PASSED** (`13` test files passed, `90/90` tests passed, including `tests/v11Pass2Updates.test.ts`).
+- **`npm.cmd run build` (`BypassSandbox: true`):** **PASSED** (`dist/index.html` `1.14 kB`, `dist/assets/index-*.css` `63.65 kB`, `dist/assets/index-*.js` `551.28 kB`).
+
+---
+
+## v1.1 Pass 1 Summary (Clinical Engine, Defaults, Safety Logic & UI Alignment)
+
+### 1. Completed Updates & Files Modified
+1. **Default Solution Type (`custom_3in1_tna`):**
+   - `src/App.tsx`, `src/note-blocks/pnSampleData.ts`, `src/components/regimen/RegimenBuilderCard.tsx` — Changed default compounding selection from `custom_2in1` to `custom_3in1_tna` (Custom 3-in-1 TNA) while keeping Custom 2-in-1 and MCB options selectable.
+2. **Midline Access = Peripheral (`<= 900 mOsm/L`):**
+   - `src/engine/safetyGuardrails.ts` — Added `isPeripheralAccessRoute` (`'peripheral' | 'midline'`), removed separate `850–900 mOsm/L` `MIDLINE_OSMO_CAUTION` advisory, and enforced the unified `> 900 mOsm/L` `PPN_OSMO_EXCEEDED` `HARD_STOP` + `> 10 mEq/hr` potassium ceiling for Midline catheters.
+   - `src/components/output/StickySummaryCard.tsx`, `src/components/patient/PatientAssessmentCard.tsx` — Unified Midline and Peripheral UI badges/labels.
+3. **Refeeding Dextrose Threshold Correction (da Silva et al., 2020):**
+   - `src/engine/safetyGuardrails.ts`, `src/engine/dosingTargets.ts`, `src/data/dosingGuidelines.ts`, `src/components/patient/PatientAssessmentCard.tsx` — Removed the `<100 g/day` refeeding dextrose rule; aligned Day-1 target to `100–150 g/day` dextrose (or `10–20 kcal/kg/day`) incl. IV drips + `Thiamine 100 mg`, alerting when Day-1 dextrose exceeds `150 g/day` and noting a `50%` reduction if electrolytes drop precipitously.
+4. **Acid-Base Minimal-Salt Solver + `mEq` Primary:**
+   - `src/engine/electrolyteBalancer.ts`, `src/types/pn.ts` — Updated residual `K+` and `Na+` allocation to compare `NaCl`-first vs `KCl`-first corner solutions and minimize `distinctSaltCount` (never splitting both cations, and avoiding splitting either cation when exact). Added `formatElectrolyteSaltSummaryMeqPrimary`.
+   - `src/engine/noteFormatter.ts`, `src/note-blocks/pnRegistry.ts`, `src/components/electrolytes/SaltBalancerPanel.tsx` — Made `mEq` (and `mmol P` + coupled `mEq K/Na`) the primary displayed unit with compounding `mL` secondary.
+5. **Insulin Calculator (Nearest-5 Rounding + KB Reference Table):**
+   - `src/engine/insulinTitration.ts`, `src/types/pn.ts`, `src/hooks/usePnCalculation.ts` — Defaulted `roundToNearest5Units` to `true` in Adult mode (`Math.round(u / 5) * 5`), while exposing `unroundedInitialUnits`, `unroundedTitratedUnits`, and exact `recommendedInitialIcrUnitsPerGramDex` (`units/g` dextrose).
+   - `src/data/insulinGuidelines.ts` (generated via `local-qwen/generate_file` + `wait_for_job`), `src/data/index.ts`, `src/components/electrolytes/AdditivesAndInsulinCard.tsx` — Added `DAY1_PN_INSULIN_RECOMMENDATIONS` read-only reference table inside the Insulin Calculator panel.
+6. **Multiple Disease-State Modifiers & Conflict Resolution:**
+   - `src/types/pn.ts`, `src/engine/dosingTargets.ts`, `src/components/patient/PatientAssessmentCard.tsx`, `src/components/regimen/RegimenBuilderCard.tsx`, `src/note-blocks/pnRegistry.ts` — Converted adult cohort selection to multi-select `activeModifiers?: AdultDiseaseModifier[]` with deterministic strictest-safety-ceiling resolution and 1-line `conflictBadge` surfacing.
+7. **Cyclic TPN `2 hr ramp-up / 1 hr ramp-down`:**
+   - `src/types/pn.ts`, `src/engine/cyclingCalculator.ts`, `src/hooks/usePnCalculation.ts`, `src/note-blocks/pnRegistry.ts`, `src/components/cycling/CyclicRampPanel.tsx` — Added `'ramp_2hr_up_1hr_down'` (`P = V / (T - 1.75)`, `0.25P -> 0.5P -> P -> 0.5P`, `T >= 5 hr`).
+
+### 2. Verification Proof
+- **`npx.cmd tsc --noEmit`:** **PASSED** (`exit code 0`).
+- **`npx.cmd vitest run` (`BypassSandbox: true`):** **PASSED** (`12` test files passed, `85/85` tests passed, including `tests/v11Pass1ClinicalUpdates.test.ts`).
+- **`npm.cmd run build` (`BypassSandbox: true`):** **PASSED** (`dist/index.html` `1.14 kB`, `dist/assets/index-*.css` `62.16 kB`, `dist/assets/index-*.js` `538.77 kB`).
+- **`local-qwen` Offloading Note:** `src/data/insulinGuidelines.ts` (`83` lines) was generated via `local-qwen/generate_file` + `local-qwen/wait_for_job` q90s polling (`job_id=b2c9e576`) and verified in cloud; `tests/v11Pass1ClinicalUpdates.test.ts` hit the 600s `local-qwen` ceiling with 7 reference files and was authored directly in cloud per fallback rules.
 
 ---
 

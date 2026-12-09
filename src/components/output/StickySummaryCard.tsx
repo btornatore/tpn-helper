@@ -26,12 +26,7 @@ export const StickySummaryCard: React.FC<StickySummaryCardProps> = ({
   const lipidGKg = calc.lipidGrams / weightKg;
 
   const osmoExceeded =
-    (route === 'peripheral' && calc.osmolarityMOsmPerL > 900) ||
-    (route === 'midline' && calc.osmolarityMOsmPerL > 900);
-  const osmoCaution =
-    route === 'midline' &&
-    calc.osmolarityMOsmPerL >= 850 &&
-    calc.osmolarityMOsmPerL <= 900;
+    (route === 'peripheral' || route === 'midline') && calc.osmolarityMOsmPerL > 900;
 
   const handleCopy = async (type: 'ehr' | 'note', text: string) => {
     try {
@@ -61,9 +56,7 @@ export const StickySummaryCard: React.FC<StickySummaryCardProps> = ({
           className={`rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase ${
             osmoExceeded
               ? 'bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300'
-              : osmoCaution
-                ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+              : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
           }`}
         >
           {route}
@@ -127,9 +120,7 @@ export const StickySummaryCard: React.FC<StickySummaryCardProps> = ({
           className={`rounded-lg p-2.5 ${
             osmoExceeded
               ? 'bg-red-50 dark:bg-red-950/40'
-              : osmoCaution
-                ? 'bg-amber-50 dark:bg-amber-950/40'
-                : 'bg-slate-50 dark:bg-slate-800/50'
+              : 'bg-slate-50 dark:bg-slate-800/50'
           }`}
         >
           <div className="text-slate-500 dark:text-slate-400">Osmolarity</div>

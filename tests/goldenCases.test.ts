@@ -161,7 +161,7 @@ describe('Golden Clinical Scenarios (GC-01 through GC-12)', () => {
       true,
     );
 
-    const midlineWarn = evaluateSafetyGuardrails({
+    const midlineOk = evaluateSafetyGuardrails({
       context: baseAdultContext({ route: 'midline' }),
       modality: 'mcb_2chamber',
       mcbProductId: 'clinimix-6-5',
@@ -176,9 +176,26 @@ describe('Golden Clinical Scenarios (GC-01 through GC-12)', () => {
       traceElementId: 'tralement',
       traceElementVolumeMl: 1,
     });
+    expect(midlineOk).toHaveLength(0);
+
+    const midlineFail = evaluateSafetyGuardrails({
+      context: baseAdultContext({ route: 'midline' }),
+      modality: 'mcb_2chamber',
+      mcbProductId: 'clinimix-4.25-10',
+      osmolarityMOsmPerL: 930,
+      peakPotassiumRateMeqHr: 2,
+      peakIleRateGKgHr: 0,
+      peakGirMgKgMin: 2,
+      aminoAcidsGKgDay: 1.2,
+      totalEnergyKcalKgDay: 20,
+      totalDailyChoGramsInclDrips: 150,
+      thiamineMg: 0,
+      traceElementId: 'tralement',
+      traceElementVolumeMl: 1,
+    });
     expect(
-      midlineWarn.some(
-        (a) => a.code === 'MIDLINE_OSMO_CAUTION' && a.tier === 'CLINICAL_ADVISORY',
+      midlineFail.some(
+        (a) => a.code === 'PPN_OSMO_EXCEEDED' && a.tier === 'HARD_STOP',
       ),
     ).toBe(true);
   });

@@ -14,8 +14,11 @@ import {
   calculateRecommendedTargets,
   evaluateEfad,
   evaluateSafetyGuardrails,
+  formatAdditivesMarkdownTable,
   formatEhrOrderSummary,
   formatRdProgressNote,
+  formatTraceElementOrderLabel,
+  getEffectiveTraceElementOrders,
   getRecommendedClAcetateBracket,
   getUniversalAdministrationStandards,
   screenCaPhosCompatibility,
@@ -100,6 +103,7 @@ export interface PnCalculationBundle {
   ileSeparateVolumeMl: number;
   ileSeparateContainersPerDay: number;
   additivesSummary: string;
+  additivesTableMarkdown: string;
   ehrOrderText: string;
   rdProgressNoteText: string;
   rdProgressNoteAdimeText: string;
@@ -314,6 +318,7 @@ export function computePnCalculation(input: UsePnCalculationInput): PnCalculatio
 
     const insulinResult = calculateInsulinRecommendation({
       cohort: effectiveContext.cohort,
+      activeModifiers: effectiveContext.activeModifiers,
       baselineGlucoseMgPerDl: effectiveContext.labs.glucoseMgPerDl,
       hba1cPercent: effectiveContext.labs.hba1cPercent,
       isDiabetesOrHighRiskInsulin: effectiveContext.isDiabetesOrHighRiskInsulin,
@@ -350,6 +355,7 @@ export function computePnCalculation(input: UsePnCalculationInput): PnCalculatio
       thiamineMg: regimen.additives.thiamineMg,
       traceElementId: regimen.additives.traceElementId,
       traceElementVolumeMl: regimen.additives.traceElementVolumeMl,
+      traceElementOrders: regimen.additives.traceElementOrders,
       ileSeparateInfusionHours: regimen.ileSeparateInfusionHours,
       ileLipidGramsDay: lipidGrams,
     });
@@ -360,9 +366,14 @@ export function computePnCalculation(input: UsePnCalculationInput): PnCalculatio
       effectiveContext.route,
     );
 
+    const traceOrders = getEffectiveTraceElementOrders(regimen.additives);
+    const traceSummaryText =
+      traceOrders.length > 0
+        ? traceOrders.map(formatTraceElementOrderLabel).join(' + ')
+        : 'Trace Held';
     const additiveParts: string[] = [
       `MVI ${regimen.additives.multivitaminId} (${regimen.additives.multivitaminVolumeMl} mL)`,
-      `Trace ${regimen.additives.traceElementId} (${regimen.additives.traceElementVolumeMl} mL)`,
+      `Trace: ${traceSummaryText}`,
     ];
     if (regimen.additives.regularInsulinUnits > 0) {
       additiveParts.push(`Regular Insulin ${regimen.additives.regularInsulinUnits} units`);
@@ -389,12 +400,40 @@ export function computePnCalculation(input: UsePnCalculationInput): PnCalculatio
     const cyclingSummary =
       regimen.cyclingProtocol === 'continuous_24h'
         ? undefined
-        : `${regimen.cyclingProtocol === 'stanford_2hr_ramp' ? 'Stanford 2h Ramp' : '1h Half-Rate Taper'} (Peak ${cyclingResult.peakRateMlHr.toFixed(1)} mL/hr, Peak GIR ${cyclingResult.peakGirMgKgMin.toFixed(2)} mg/kg/min)`;
+        : `${
+            regimen.cyclingProtocol === 'stanford_2hr_ramp'
+              ? 'Stanford 2h Ramp'
+              : regimen.cyclingProtocol === 'ramp_2hr_up_1hr_down'
+                ? '2h Up / 1h Down Ramp'
+                : '1h Half-Rate Taper'
+          } (Peak ${cyclingResult.peakRateMlHr.toFixed(1)} mL/hr, Peak GIR ${cyclingResult.peakGirMgKgMin.toFixed(2)} mg/kg/min)`;
 
     const mcbElectrolytesSummary = mcb2Result
       ? `Na ${mcb2Result.sodiumMeq.toFixed(1)} mEq | K ${mcb2Result.potassiumMeq.toFixed(1)} mEq | Mg ${mcb2Result.magnesiumMeq.toFixed(1)} mEq | Ca ${mcb2Result.calciumMeq.toFixed(1)} mEq | P ${mcb2Result.phosphateMmol.toFixed(1)} mmol | Ac ${mcb2Result.acetateMeq.toFixed(1)} mEq | Cl ${mcb2Result.chlorideMeq.toFixed(1)} mEq`
       : mcb3Result
         ? `Na ${mcb3Result.sodiumMeq.toFixed(1)} mEq | K ${mcb3Result.potassiumMeq.toFixed(1)} mEq | Mg ${mcb3Result.magnesiumMeq.toFixed(1)} mEq | Ca ${mcb3Result.calciumMeq.toFixed(1)} mEq | P ${mcb3Result.phosphateMmol.toFixed(1)} mmol | Ac ${mcb3Result.acetateMeq.toFixed(1)} mEq | Cl ${mcb3Result.chlorideMeq.toFixed(1)} mEq`
+        : undefined;
+
+    const mcbElectrolytes = mcb2Result
+      ? {
+          sodiumMeq: mcb2Result.sodiumMeq,
+          potassiumMeq: mcb2Result.potassiumMeq,
+          magnesiumMeq: mcb2Result.magnesiumMeq,
+          calciumMeq: mcb2Result.calciumMeq,
+          phosphateMmol: mcb2Result.phosphateMmol,
+          acetateMeq: mcb2Result.acetateMeq,
+          chlorideMeq: mcb2Result.chlorideMeq,
+        }
+      : mcb3Result
+        ? {
+            sodiumMeq: mcb3Result.sodiumMeq,
+            potassiumMeq: mcb3Result.potassiumMeq,
+            magnesiumMeq: mcb3Result.magnesiumMeq,
+            calciumMeq: mcb3Result.calciumMeq,
+            phosphateMmol: mcb3Result.phosphateMmol,
+            acetateMeq: mcb3Result.acetateMeq,
+            chlorideMeq: mcb3Result.chlorideMeq,
+          }
         : undefined;
 
     const additivesSummary = additiveParts.join(' | ');
@@ -420,11 +459,15 @@ export function computePnCalculation(input: UsePnCalculationInput): PnCalculatio
       cyclingSummary,
       additivesSummary,
       mcbElectrolytesSummary,
+      mcbElectrolytes,
+      additives: regimen.additives,
+      traceElementOrders: regimen.additives.traceElementOrders,
       saltBreakdown: customResult?.electrolyteBreakdown,
       alerts,
       templates: input.noteTemplates,
     };
 
+    const additivesTableMarkdown = formatAdditivesMarkdownTable(summaryInput);
     const ehrOrderText = formatEhrOrderSummary(summaryInput);
     const rdProgressNoteAdimeText = formatRdProgressNote({
       ...summaryInput,
@@ -470,6 +513,7 @@ export function computePnCalculation(input: UsePnCalculationInput): PnCalculatio
       ileSeparateVolumeMl,
       ileSeparateContainersPerDay,
       additivesSummary,
+      additivesTableMarkdown,
     ehrOrderText,
     rdProgressNoteText,
     rdProgressNoteAdimeText,

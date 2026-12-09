@@ -1,5 +1,6 @@
 import { getBaseStockById } from '../data/baseStocksCatalog';
 import { getIleById } from '../data/ileCatalog';
+import { getTraceElementById } from '../data/micronutrientCatalog';
 import type {
   AdditiveOrders,
   CompoundingVolumesResult,
@@ -7,6 +8,7 @@ import type {
   ElectrolyteTargets,
   MacroTargets,
   PnDeliveryModality,
+  TraceElementOrderItem,
 } from '../types/pn';
 import { calculateGir24h } from './dosingTargets';
 import { balanceElectrolytes } from './electrolyteBalancer';
@@ -34,6 +36,80 @@ export interface AdditiveConcentrationOptions {
   phytonadioneStrengthMgPerMl?: number;
 }
 
+const SINGLE_TRACE_STANDARD_STRENGTH: Record<
+  string,
+  { unit: string; perMl: number }
+> = {
+  'zinc-sulfate': { unit: 'mg', perMl: 5 },
+  'selenious-acid': { unit: 'mcg', perMl: 60 },
+  'cupric-chloride': { unit: 'mcg', perMl: 400 },
+  'manganese-chloride': { unit: 'mcg', perMl: 100 },
+  'chromic-chloride': { unit: 'mcg', perMl: 4 },
+};
+
+export function getEffectiveTraceElementOrders(
+  additives: Pick<
+    AdditiveOrders,
+    'traceElementId' | 'traceElementVolumeMl' | 'traceElementOrders'
+  >,
+): TraceElementOrderItem[] {
+  if (additives.traceElementOrders !== undefined) {
+    const seen = new Set<string>();
+    const normalized: TraceElementOrderItem[] = [];
+    for (const item of additives.traceElementOrders) {
+      if (!item || !item.productId || item.productId === 'none' || seen.has(item.productId)) {
+        continue;
+      }
+      if (!getTraceElementById(item.productId)) {
+        continue;
+      }
+      seen.add(item.productId);
+      normalized.push({
+        productId: item.productId,
+        doseMl: Math.max(0, Number.isFinite(item.doseMl) ? item.doseMl : 0),
+      });
+    }
+    return normalized;
+  }
+
+  if (additives.traceElementId && additives.traceElementId !== 'none') {
+    return [
+      {
+        productId: additives.traceElementId,
+        doseMl: Math.max(0, additives.traceElementVolumeMl),
+      },
+    ];
+  }
+  return [];
+}
+
+export function hasMultipleMultiTraceBases(
+  orders: readonly TraceElementOrderItem[],
+): boolean {
+  let multiTraceCount = 0;
+  for (const item of orders) {
+    if (item.doseMl <= 0) continue;
+    const product = getTraceElementById(item.productId);
+    if (product?.type === 'multi_trace') {
+      multiTraceCount += 1;
+      if (multiTraceCount > 1) return true;
+    }
+  }
+  return false;
+}
+
+export function formatTraceElementOrderLabel(item: TraceElementOrderItem): string {
+  const product = getTraceElementById(item.productId);
+  const baseName = product?.name.split(' (')[0] ?? item.productId;
+  const std = SINGLE_TRACE_STANDARD_STRENGTH[item.productId];
+  if (std) {
+    const elemental = item.doseMl * std.perMl;
+    const doseStr = std.unit === 'mg' ? elemental.toFixed(1) : Math.round(elemental).toString();
+    return `${baseName} ${doseStr} ${std.unit} (${item.doseMl.toFixed(1)} mL)`;
+  }
+  return `${baseName} (${item.doseMl.toFixed(1)} mL)`;
+}
+
 /**
  * Exact additive volume calculations (mL) from US FDA DailyMed stock concentrations.
  */
@@ -44,7 +120,8 @@ export function calculateAdditiveVolumes(
   options: AdditiveConcentrationOptions = {},
 ): AdditiveVolumesBreakdown {
   const multivitaminMl = Math.max(0, additives.multivitaminVolumeMl);
-  const traceElementMl = Math.max(0, additives.traceElementVolumeMl);
+  const traceOrders = getEffectiveTraceElementOrders(additives);
+  const traceElementMl = traceOrders.reduce((sum, item) => sum + Math.max(0, item.doseMl), 0);
   const znStrengthMgPerMl = (options.zincStrengthMcgPerMl ?? 5000) / 1000;
   const extraZincMl = Math.max(0, additives.extraZincMg) / znStrengthMgPerMl;
   const seStrengthMcgPerMl = options.seleniumStrengthMcgPerMl ?? 60;

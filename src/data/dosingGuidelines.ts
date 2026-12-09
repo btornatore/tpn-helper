@@ -179,7 +179,8 @@ export const ADULT_COHORT_DOSING_GUIDELINES: readonly CohortDosingGuideline[] = 
     multiOilIleRangeGKgDay: [0.5, 1.0],
     fluidMlKgDayRange: [20, 30],
     dosingWeightNote: 'Actual weight (or IBW if obese).',
-    clinicalNotes: 'Day 1: 10-20 kcal/kg/d (severe ~10 kcal/kg), 100-150 g CHO (severe <= 100 g) incl. IV drips, + Thiamine 100 mg.',
+    clinicalNotes:
+      'Day 1 (da Silva et al., 2020): 10-20 kcal/kg/d, 100-150 g/d dextrose incl. IV drips (alert > 150 g/d) + Thiamine 100 mg; reduce by 50% if K/P/Mg drop precipitously.',
   },
 ];
 

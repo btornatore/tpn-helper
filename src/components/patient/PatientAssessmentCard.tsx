@@ -10,11 +10,11 @@ import {
   type ConcomitantDeductionsResult,
 } from '../../engine';
 import type {
+  AdultDiseaseModifier,
   AllergenFlag,
   AnthropometricResult,
   DosingWeightBasis,
   PatientClinicalContext,
-  PatientCohort,
   PatientLabs,
   Sex,
   VascularAccessRoute,
@@ -25,6 +25,7 @@ export interface PatientAssessmentCardProps {
   anthro: AnthropometricResult;
   anionGap: AnionGapResult;
   concomitant: ConcomitantDeductionsResult;
+  conflictBadge?: string;
   onChangeContext: (updater: (prev: PatientClinicalContext) => PatientClinicalContext) => void;
 }
 
@@ -43,16 +44,42 @@ const DOSING_WEIGHT_OPTIONS: { id: DosingWeightBasis; label: string }[] = [
   { id: 'adjusted_0.40', label: 'Adjusted BW (40%)' },
 ];
 
+const ADULT_MODIFIER_OPTIONS = ADULT_COHORT_DOSING_GUIDELINES.filter(
+  (g) => g.cohort !== 'adult_stable',
+);
+
 export const PatientAssessmentCard: React.FC<PatientAssessmentCardProps> = ({
   context,
   anthro,
   anionGap,
   concomitant,
+  conflictBadge,
   onChangeContext,
 }) => {
+  const [showLabsDrawer, setShowLabsDrawer] = useState(false);
   const [showDripsDrawer, setShowDripsDrawer] = useState(
     concomitant.totalNonPnKcalDay > 0 || concomitant.totalNonPnVolumeMlDay > 0,
   );
+  const enteredLabCount = Object.values(context.labs).filter(
+    (v) => v !== undefined && Number.isFinite(v),
+  ).length;
+  const activeModifiers: AdultDiseaseModifier[] = context.activeModifiers ?? [];
+
+  const toggleModifier = (mod: AdultDiseaseModifier) => {
+    onChangeContext((prev) => {
+      const current = prev.activeModifiers ?? [];
+      const exists = current.includes(mod);
+      const next = exists ? current.filter((m) => m !== mod) : [...current, mod];
+      return {
+        ...prev,
+        activeModifiers: next,
+        cohort: next[0] ?? 'adult_stable',
+        isSevereRefeedingRisk: next.includes('adult_refeeding_risk')
+          ? prev.isSevereRefeedingRisk
+          : false,
+      };
+    });
+  };
 
   const updateLab = (key: keyof PatientLabs, raw: string) => {
     const num = raw.trim() === '' ? undefined : Number(raw);
@@ -71,6 +98,7 @@ export const PatientAssessmentCard: React.FC<PatientAssessmentCardProps> = ({
         return {
           ...prev,
           cohort: 'adult_stable',
+          activeModifiers: [],
           isSevereRefeedingRisk: false,
           labs: {
             sodiumMeqPerL: 139,
@@ -93,6 +121,7 @@ export const PatientAssessmentCard: React.FC<PatientAssessmentCardProps> = ({
         return {
           ...prev,
           cohort: 'adult_refeeding_risk',
+          activeModifiers: ['adult_refeeding_risk'],
           isSevereRefeedingRisk: true,
           labs: {
             ...prev.labs,
@@ -108,6 +137,7 @@ export const PatientAssessmentCard: React.FC<PatientAssessmentCardProps> = ({
         return {
           ...prev,
           cohort: 'adult_icu_sepsis_trauma',
+          activeModifiers: ['adult_icu_sepsis_trauma'],
           isSevereRefeedingRisk: false,
           labs: {
             ...prev.labs,
@@ -120,6 +150,7 @@ export const PatientAssessmentCard: React.FC<PatientAssessmentCardProps> = ({
       return {
         ...prev,
         cohort: 'adult_hepatic',
+        activeModifiers: ['adult_hepatic'],
         isSevereRefeedingRisk: false,
         labs: {
           ...prev.labs,
@@ -177,35 +208,65 @@ export const PatientAssessmentCard: React.FC<PatientAssessmentCardProps> = ({
         </div>
       </div>
 
-      {/* Demographics & Anthropometrics */}
+      {/* Demographics & Multi-Select Disease-State Modifiers */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="sm:col-span-2">
-          <label
-            htmlFor="patient-cohort"
-            className="block text-xs font-medium text-slate-600 dark:text-slate-400"
+          <span className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+            Adult Disease-State Modifiers (Multi-Select)
+          </span>
+          <div
+            role="group"
+            aria-label="Adult Disease-State Modifiers"
+            className="mt-1.5 flex flex-wrap gap-1.5"
           >
-            ASPEN Adult Clinical Cohort
-          </label>
-          <select
-            id="patient-cohort"
-            value={context.cohort}
-            onChange={(e) => {
-              const nextCohort = e.target.value as PatientCohort;
-              onChangeContext((prev) => ({
-                ...prev,
-                cohort: nextCohort,
-                isSevereRefeedingRisk:
-                  nextCohort === 'adult_refeeding_risk' ? prev.isSevereRefeedingRisk : false,
-              }));
-            }}
-            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-          >
-            {ADULT_COHORT_DOSING_GUIDELINES.map((g) => (
-              <option key={g.cohort} value={g.cohort}>
-                {g.label}
-              </option>
-            ))}
-          </select>
+            <button
+              type="button"
+              aria-pressed={activeModifiers.length === 0}
+              onClick={() =>
+                onChangeContext((prev) => ({
+                  ...prev,
+                  cohort: 'adult_stable',
+                  activeModifiers: [],
+                  isSevereRefeedingRisk: false,
+                }))
+              }
+              className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                activeModifiers.length === 0
+                  ? 'border-indigo-600 bg-indigo-600 text-white'
+                  : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+              }`}
+            >
+              Stable Adult (No Modifiers)
+            </button>
+            {ADULT_MODIFIER_OPTIONS.map((g) => {
+              const mod = g.cohort as AdultDiseaseModifier;
+              const active = activeModifiers.includes(mod);
+              return (
+                <button
+                  key={g.cohort}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => toggleModifier(mod)}
+                  className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                    active
+                      ? 'border-indigo-600 bg-indigo-50 text-indigo-900 ring-1 ring-indigo-600 dark:border-indigo-400 dark:bg-indigo-950/60 dark:text-indigo-100 dark:ring-indigo-400'
+                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                  }`}
+                >
+                  {g.label}
+                </button>
+              );
+            })}
+          </div>
+          {conflictBadge && (
+            <p
+              role="status"
+              className="mt-2 truncate rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200"
+              title={conflictBadge}
+            >
+              {conflictBadge}
+            </p>
+          )}
         </div>
 
         <div>
@@ -406,8 +467,8 @@ export const PatientAssessmentCard: React.FC<PatientAssessmentCardProps> = ({
             {(
               [
                 { id: 'central', label: 'Central' },
-                { id: 'midline', label: 'Midline' },
-                { id: 'peripheral', label: 'Peripheral (PPN)' },
+                { id: 'midline', label: 'Midline (Peripheral ≤900)' },
+                { id: 'peripheral', label: 'Peripheral PIV (≤900)' },
               ] as { id: VascularAccessRoute; label: string }[]
             ).map((r) => (
               <button
@@ -457,7 +518,7 @@ export const PatientAssessmentCard: React.FC<PatientAssessmentCardProps> = ({
       <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs text-slate-700 dark:text-slate-300">
         {(
           [
-            { key: 'isSevereRefeedingRisk', label: 'Severe Refeeding Risk (≤100 g CHO Day 1)' },
+            { key: 'isSevereRefeedingRisk', label: 'Refeeding High Risk / Precipitous Electrolyte Drop (-50%)' },
             { key: 'isDiabetesOrHighRiskInsulin', label: 'Diabetes / Insulin-Resistant' },
             { key: 'isOnHighDoseSteroids', label: 'High-Dose Steroids' },
             { key: 'isUnmonitoredOrFloorLine', label: 'Unmonitored / Floor Line (K ≤10 mEq/hr)' },
@@ -477,58 +538,87 @@ export const PatientAssessmentCard: React.FC<PatientAssessmentCardProps> = ({
         ))}
       </div>
 
-      {/* Labs Quick-Entry Grid */}
-      <div className="mt-4 border-t border-slate-200 pt-4 dark:border-slate-800">
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-            Serum Labs (Quick-Entry)
+      {/* Optional Clinical Labs Drawer (Collapsed by Default) */}
+      <div className="mt-4 border-t border-slate-200 pt-3 dark:border-slate-800">
+        <button
+          type="button"
+          aria-expanded={showLabsDrawer}
+          onClick={() => setShowLabsDrawer((v) => !v)}
+          className="flex w-full items-center justify-between text-xs font-semibold text-slate-800 dark:text-slate-200"
+        >
+          <span className="flex items-center gap-2">
+            <span>Optional Clinical Labs (Safety &amp; Acid-Base)</span>
+            {enteredLabCount > 0 && (
+              <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] tabular-nums text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300">
+                {enteredLabCount} entered
+              </span>
+            )}
+            <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-normal tabular-nums text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+              Anion Gap:{' '}
+              {anionGap.rawAnionGap !== null
+                ? `${anionGap.rawAnionGap.toFixed(1)} mEq/L`
+                : '—'}
+              {anionGap.correctedAnionGap !== null &&
+                ` (Corr: ${anionGap.correctedAnionGap.toFixed(1)})`}
+              {anionGap.isElevatedAnionGap ? ' • HIGH AG' : ''}
+            </span>
           </span>
-          <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] tabular-nums text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-            Anion Gap:{' '}
-            {anionGap.rawAnionGap !== null
-              ? `${anionGap.rawAnionGap.toFixed(1)} mEq/L`
-              : '—'}
-            {anionGap.correctedAnionGap !== null &&
-              ` (Corr: ${anionGap.correctedAnionGap.toFixed(1)})`}
-            {anionGap.isElevatedAnionGap ? ' • HIGH AG' : ''}
-          </span>
-        </div>
+          {showLabsDrawer ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+        </button>
 
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-6">
-          {(
-            [
-              { key: 'sodiumMeqPerL', label: 'Na (mEq/L)' },
-              { key: 'potassiumMeqPerL', label: 'K (mEq/L)' },
-              { key: 'chlorideMeqPerL', label: 'Cl (mEq/L)' },
-              { key: 'bicarbonateMeqPerL', label: 'HCO3- (mEq/L)' },
-              { key: 'phosphorusMgPerDl', label: 'Phos (mg/dL)' },
-              { key: 'magnesiumMgPerDl', label: 'Mg (mg/dL)' },
-              { key: 'calciumMgPerDl', label: 'Ca (mg/dL)' },
-              { key: 'glucoseMgPerDl', label: 'BG (mg/dL)' },
-              { key: 'triglyceridesMgPerDl', label: 'TG (mg/dL)' },
-              { key: 'totalBilirubinMgPerDl', label: 'T.Bili (mg/dL)' },
-              { key: 'directBilirubinMgPerDl', label: 'D.Bili (mg/dL)' },
-              { key: 'alkalinePhosphataseUPerL', label: 'AlkPhos (U/L)' },
-            ] as { key: keyof PatientLabs; label: string }[]
-          ).map(({ key, label }) => (
-            <div key={key}>
-              <label
-                htmlFor={`lab-${key}`}
-                className="block text-[11px] font-medium text-slate-600 dark:text-slate-400"
-              >
-                {label}
-              </label>
-              <input
-                id={`lab-${key}`}
-                type="number"
-                step="0.1"
-                value={context.labs[key] ?? ''}
-                onChange={(e) => updateLab(key, e.target.value)}
-                className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-xs tabular-nums text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-              />
+        {showLabsDrawer && (
+          <div className="mt-3 space-y-2.5 rounded-lg bg-slate-50 p-3 dark:bg-slate-800/40">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-400">
+              <span>
+                Only labs that drive safety alerts, acid-base Cl:Acetate ratio, or insulin titration are shown.
+              </span>
+              {enteredLabCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onChangeContext((prev) => ({ ...prev, labs: {} }))}
+                  className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                >
+                  Clear Labs
+                </button>
+              )}
             </div>
-          ))}
-        </div>
+
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-6">
+              {(
+                [
+                  { key: 'sodiumMeqPerL', label: 'Na (mEq/L)' },
+                  { key: 'potassiumMeqPerL', label: 'K (mEq/L)' },
+                  { key: 'chlorideMeqPerL', label: 'Cl (mEq/L)' },
+                  { key: 'bicarbonateMeqPerL', label: 'HCO3- (mEq/L)' },
+                  { key: 'phosphorusMgPerDl', label: 'Phos (mg/dL)' },
+                  { key: 'magnesiumMgPerDl', label: 'Mg (mg/dL)' },
+                  { key: 'glucoseMgPerDl', label: 'BG (mg/dL)' },
+                  { key: 'triglyceridesMgPerDl', label: 'TG (mg/dL)' },
+                  { key: 'totalBilirubinMgPerDl', label: 'T.Bili (mg/dL)' },
+                  { key: 'directBilirubinMgPerDl', label: 'D.Bili (mg/dL)' },
+                  { key: 'alkalinePhosphataseUPerL', label: 'AlkPhos (U/L)' },
+                ] as { key: keyof PatientLabs; label: string }[]
+              ).map(({ key, label }) => (
+                <div key={key}>
+                  <label
+                    htmlFor={`lab-${key}`}
+                    className="block text-[11px] font-medium text-slate-600 dark:text-slate-400"
+                  >
+                    {label}
+                  </label>
+                  <input
+                    id={`lab-${key}`}
+                    type="number"
+                    step="0.1"
+                    value={context.labs[key] ?? ''}
+                    onChange={(e) => updateLab(key, e.target.value)}
+                    className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-xs tabular-nums text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Concomitant Infusions Drawer */}

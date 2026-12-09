@@ -32,6 +32,7 @@ import type { InstitutionalFormularyProfile } from './types/preferences';
 function createInitialPatientContext(): PatientClinicalContext {
   return {
     cohort: 'adult_stable',
+    activeModifiers: [],
     ageYears: 58,
     sex: 'male',
     actualWeightKg: 70,
@@ -40,21 +41,7 @@ function createInitialPatientContext(): PatientClinicalContext {
     heightCm: 175,
     route: 'central',
     allergies: [],
-    labs: {
-      sodiumMeqPerL: 139,
-      potassiumMeqPerL: 4.1,
-      chlorideMeqPerL: 103,
-      bicarbonateMeqPerL: 24,
-      calciumMgPerDl: 9.1,
-      phosphorusMgPerDl: 3.4,
-      magnesiumMgPerDl: 2.0,
-      glucoseMgPerDl: 132,
-      triglyceridesMgPerDl: 145,
-      totalBilirubinMgPerDl: 0.8,
-      directBilirubinMgPerDl: 0.2,
-      alkalinePhosphataseUPerL: 85,
-      albuminGPerDl: 3.6,
-    },
+    labs: {},
     concomitantInfusions: {
       propofol1PctRateMlHr: 0,
       propofolHoursPerDay: 24,
@@ -76,7 +63,7 @@ function createInitialRegimen(
   traceId: string,
 ): PnRegimenOrder {
   return {
-    modality: 'custom_2in1',
+    modality: 'custom_3in1_tna',
     mcbProductId: 'clinimix-e-5-15',
     mcbSizingMethod: 'protein',
     mcbTargetValue: 90,
@@ -105,6 +92,7 @@ function createInitialRegimen(
       multivitaminVolumeMl: 10,
       traceElementId: traceId,
       traceElementVolumeMl: 1,
+      traceElementOrders: [{ productId: traceId, doseMl: 1 }],
       extraZincMg: 0,
       extraSeleniumMcg: 0,
       regularInsulinUnits: 0,
@@ -309,6 +297,7 @@ export const App: React.FC = () => {
               anthro={calc.anthro}
               anionGap={calc.anionGap}
               concomitant={calc.concomitant}
+              conflictBadge={calc.targets.conflictBadge}
               onChangeContext={setContext}
             />
 
@@ -397,7 +386,7 @@ export const App: React.FC = () => {
                     6. Copy-Ready EHR Order &amp; RD Progress Note Suite
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Zero-PHI standardized ASPEN order &amp; customizable ADIME / SOAP notes
+                    Zero-PHI standardized PN order, concise clinical notes &amp; copyable additives table
                   </p>
                 </div>
                 <div
@@ -461,6 +450,7 @@ export const App: React.FC = () => {
                 <div id="panel-rd-note" role="tabpanel" aria-labelledby="tab-rd-note">
                   <ProgressNoteBuilder
                     renderedNote={liveBlockNoteText}
+                    additivesTableMarkdown={calc.additivesTableMarkdown}
                     activeProfileId={activeProfileId}
                     autoProfileId={autoProfileId}
                     useSoapProfile={useSoapProfile}

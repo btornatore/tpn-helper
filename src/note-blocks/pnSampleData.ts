@@ -6,6 +6,7 @@ import type { NoteProfileId } from './types';
 function createBaseContext(): PatientClinicalContext {
   return {
     cohort: 'adult_stable',
+    activeModifiers: [],
     ageYears: 58,
     sex: 'male',
     actualWeightKg: 70,
@@ -45,7 +46,7 @@ function createBaseContext(): PatientClinicalContext {
 
 function createBaseRegimen(): PnRegimenOrder {
   return {
-    modality: 'custom_2in1',
+    modality: 'custom_3in1_tna',
     mcbProductId: 'clinimix-e-5-15',
     mcbSizingMethod: 'protein',
     mcbTargetValue: 90,
@@ -74,6 +75,7 @@ function createBaseRegimen(): PnRegimenOrder {
       multivitaminVolumeMl: 10,
       traceElementId: 'tralement',
       traceElementVolumeMl: 1,
+      traceElementOrders: [{ productId: 'tralement', doseMl: 1 }],
       extraZincMg: 0,
       extraSeleniumMcg: 0,
       regularInsulinUnits: 0,

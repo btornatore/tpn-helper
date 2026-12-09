@@ -26,6 +26,11 @@ const PROTOCOL_OPTIONS: {
     subtitle: 'F = V / (4T - 10) • 1F→2F→4F→2F→1F',
   },
   {
+    id: 'ramp_2hr_up_1hr_down',
+    label: '2-hr Up / 1-hr Down',
+    subtitle: 'P = V / (T - 1.75) • 0.25P→0.5P→P→0.5P',
+  },
+  {
     id: 'adult_1hr_halfrate',
     label: '1-hr Half-Rate Taper',
     subtitle: 'P = V / (T - 1) • 0.5P→P→0.5P',
@@ -34,8 +39,8 @@ const PROTOCOL_OPTIONS: {
 
 const PHASE_LABELS: Record<CyclingScheduleStep['phase'], string> = {
   continuous: 'Continuous',
-  step_up_1: 'Step Up 1 (1F / 0.5P)',
-  step_up_2: 'Step Up 2 (2F)',
+  step_up_1: 'Step Up 1 (1F / 0.25P / 0.5P)',
+  step_up_2: 'Step Up 2 (2F / 0.5P)',
   peak: 'Peak Rate',
   step_down_2: 'Step Down 2 (2F)',
   step_down_1: 'Step Down 1 (1F / 0.5P)',
@@ -65,11 +70,11 @@ export const CyclicRampPanel: React.FC<CyclicRampPanelProps> = ({
           </h2>
         </div>
         <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-          Longhurst / ASPEN Cycling
+          Longhurst / Cyclic Ramp Reference
         </span>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {PROTOCOL_OPTIONS.map((opt) => {
           const active = protocol === opt.id;
           return (
@@ -101,7 +106,15 @@ export const CyclicRampPanel: React.FC<CyclicRampPanelProps> = ({
           <input
             id="pn-infusion-duration"
             type="number"
-            min={protocol === 'stanford_2hr_ramp' ? 6 : protocol === 'adult_1hr_halfrate' ? 4 : 1}
+            min={
+              protocol === 'stanford_2hr_ramp'
+                ? 6
+                : protocol === 'ramp_2hr_up_1hr_down'
+                  ? 5
+                  : protocol === 'adult_1hr_halfrate'
+                    ? 4
+                    : 1
+            }
             max={24}
             step={1}
             value={infusionDurationHours}
@@ -117,6 +130,11 @@ export const CyclicRampPanel: React.FC<CyclicRampPanelProps> = ({
           {protocol === 'stanford_2hr_ramp' && infusionDurationHours < 6 && (
             <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
               Stanford 2-hr ramp requires T &ge; 6 hr.
+            </p>
+          )}
+          {protocol === 'ramp_2hr_up_1hr_down' && infusionDurationHours < 5 && (
+            <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
+              2-hr up / 1-hr down ramp requires T &ge; 5 hr.
             </p>
           )}
         </div>
@@ -155,7 +173,7 @@ export const CyclicRampPanel: React.FC<CyclicRampPanelProps> = ({
             {cyclingResult.peakIleRateGKgHr.toFixed(3)} g/kg/hr
           </div>
           <div className="text-[11px] text-slate-500 dark:text-slate-400">
-            ASPEN ceiling &le; 0.11 g/kg/hr
+            Reference ceiling &le; 0.11 g/kg/hr
           </div>
         </div>
 

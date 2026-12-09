@@ -44,8 +44,8 @@ export interface RegimenBuilderCardProps {
 }
 
 const MODALITY_TABS: { id: PnDeliveryModality; label: string; sub: string }[] = [
+  { id: 'custom_3in1_tna', label: 'Custom 3-in-1 TNA', sub: 'Default All-in-One Admixture' },
   { id: 'custom_2in1', label: 'Custom 2-in-1', sub: 'Central/PPN + Separate ILE' },
-  { id: 'custom_3in1_tna', label: 'Custom 3-in-1 TNA', sub: 'All-in-One Admixture' },
   { id: 'mcb_2chamber', label: '2-Chamber MCB', sub: 'Clinimix / Clinimix E' },
   { id: 'mcb_3chamber', label: '3-Chamber MCB', sub: 'Kabiven / Perikabiven' },
 ];
@@ -87,7 +87,11 @@ export const RegimenBuilderCard: React.FC<RegimenBuilderCardProps> = ({
     const lipidKcal = targetLipidG * 10;
     const aaKcal = midProtein * 4;
     const remainingDexKcal = Math.max(340, midKcal - lipidKcal - aaKcal);
-    const targetDexG = Math.round(remainingDexKcal / 3.4);
+    const rawTargetDexG = Math.round(remainingDexKcal / 3.4);
+    const targetDexG =
+      targets.day1ChoCapGrams !== undefined
+        ? Math.min(rawTargetDexG, targets.day1ChoCapGrams)
+        : rawTargetDexG;
 
     onChangeRegimen((prev) => ({
       ...prev,
@@ -190,7 +194,7 @@ export const RegimenBuilderCard: React.FC<RegimenBuilderCardProps> = ({
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-xs dark:border-indigo-900 dark:bg-indigo-950/40">
         <div className="space-y-0.5 text-indigo-950 dark:text-indigo-100">
           <div className="font-semibold">
-            ASPEN Cohort Targets ({safeWeight.toFixed(1)} kg dosing weight):{' '}
+            Reference Dosing Targets ({safeWeight.toFixed(1)} kg dosing weight):{' '}
             <span className="tabular-nums">
               {targets.energyKcalDayRange[0]}–{targets.energyKcalDayRange[1]} kcal/d •{' '}
               {targets.proteinGramsDayRange[0].toFixed(0)}–{targets.proteinGramsDayRange[1].toFixed(0)} g AA/d •{' '}
@@ -201,6 +205,11 @@ export const RegimenBuilderCard: React.FC<RegimenBuilderCardProps> = ({
             {targets.dosingBasisNote} (GIR ceiling &le; {targets.girMaxMgKgMin} mg/kg/min
             {targets.day1ChoCapGrams !== undefined ? `, Day-1 CHO cap ≤ ${targets.day1ChoCapGrams} g` : ''})
           </div>
+          {targets.conflictBadge && (
+            <div className="text-[11px] font-medium text-amber-800 dark:text-amber-300">
+              {targets.conflictBadge}
+            </div>
+          )}
         </div>
 
         <button

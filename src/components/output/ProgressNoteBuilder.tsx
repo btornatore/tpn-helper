@@ -7,12 +7,14 @@ import {
   RotateCcw,
   ShieldCheck,
   SlidersHorizontal,
+  Table2,
 } from 'lucide-react';
 import { PN_NOTE_PROFILES, type NoteProfileId } from '../../note-blocks';
 import type { NoteTemplateStatements } from '../../types/preferences';
 
 export interface ProgressNoteBuilderProps {
   renderedNote: string;
+  additivesTableMarkdown: string;
   activeProfileId: NoteProfileId;
   autoProfileId: NoteProfileId;
   useSoapProfile: boolean;
@@ -25,6 +27,7 @@ export interface ProgressNoteBuilderProps {
 
 export const ProgressNoteBuilder: React.FC<ProgressNoteBuilderProps> = ({
   renderedNote,
+  additivesTableMarkdown,
   activeProfileId,
   autoProfileId,
   useSoapProfile,
@@ -35,6 +38,8 @@ export const ProgressNoteBuilder: React.FC<ProgressNoteBuilderProps> = ({
   onResetTemplates,
 }) => {
   const [copied, setCopied] = useState(false);
+  const [copiedTable, setCopiedTable] = useState(false);
+  const [includeTableInNote, setIncludeTableInNote] = useState(false);
   const [showStatementsEditor, setShowStatementsEditor] = useState(false);
 
   const autoProfileLabel =
@@ -42,13 +47,28 @@ export const ProgressNoteBuilder: React.FC<ProgressNoteBuilderProps> = ({
   const activeProfileLabel =
     PN_NOTE_PROFILES.find((p) => p.id === activeProfileId)?.label ?? autoProfileLabel;
 
+  const combinedNoteText =
+    includeTableInNote && additivesTableMarkdown
+      ? `${renderedNote}\n\n${additivesTableMarkdown}`
+      : renderedNote;
+
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(renderedNote);
+      await navigator.clipboard.writeText(combinedNoteText);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
       setCopied(false);
+    }
+  };
+
+  const handleCopyTable = async () => {
+    try {
+      await navigator.clipboard.writeText(additivesTableMarkdown);
+      setCopiedTable(true);
+      window.setTimeout(() => setCopiedTable(false), 2000);
+    } catch {
+      setCopiedTable(false);
     }
   };
 
@@ -141,8 +161,57 @@ export const ProgressNoteBuilder: React.FC<ProgressNoteBuilderProps> = ({
         aria-label="RD Progress Note Preview"
         className="max-h-80 overflow-auto rounded-lg border border-slate-200 bg-slate-50 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-slate-800 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-200"
       >
-        {renderedNote || 'All note blocks are disabled or empty. Open Customize Note Templates to enable blocks.'}
+        {combinedNoteText || 'All note blocks are disabled or empty. Open Customize Note Templates to enable blocks.'}
       </pre>
+
+      {/* Separate Copyable Markdown Additives & Electrolytes Table */}
+      <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/30">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Table2 className="h-4 w-4 text-teal-600 dark:text-teal-400" />
+            <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+              Electrolytes (mEq) &amp; Micronutrient Additives Table (Markdown)
+            </span>
+          </div>
+
+          <div className="print:hidden flex flex-wrap items-center gap-3">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-700 dark:text-slate-300">
+              <input
+                type="checkbox"
+                checked={includeTableInNote}
+                onChange={(e) => setIncludeTableInNote(e.target.checked)}
+                className="h-3.5 w-3.5 rounded border-slate-300 text-teal-600"
+              />
+              Include in Copied Note
+            </label>
+
+            <button
+              type="button"
+              onClick={handleCopyTable}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-teal-300 bg-white px-2.5 py-1 text-xs font-semibold text-teal-800 transition hover:bg-teal-50 cursor-pointer dark:border-teal-800 dark:bg-slate-900 dark:text-teal-200 dark:hover:bg-teal-950/60"
+            >
+              {copiedTable ? (
+                <>
+                  <Check className="h-3.5 w-3.5" />
+                  Copied Table
+                </>
+              ) : (
+                <>
+                  <Table2 className="h-3.5 w-3.5" />
+                  Copy Additives Table
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+        <pre
+          aria-label="Electrolytes and Additives Markdown Table"
+          className="max-h-56 overflow-auto rounded-md border border-slate-200 bg-white p-2.5 font-mono text-[11px] leading-relaxed whitespace-pre text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+        >
+          {additivesTableMarkdown}
+        </pre>
+      </div>
 
       {/* Shared Institutional Note Statements */}
       <div className="print:hidden rounded-lg border border-slate-200 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-800/30">

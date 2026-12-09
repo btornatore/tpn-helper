@@ -110,7 +110,6 @@ export function balanceElectrolytes(
 
   const clPct = Math.max(0, Math.min(100, input.targets.chlorideToAcetateRatioPct));
   const clFraction = clPct / 100;
-  const acFraction = 1 - clFraction;
 
   // Step 1: Phosphorus allocation
   const kPerMmol =
@@ -139,23 +138,40 @@ export function balanceElectrolytes(
   const naPhosMl = naPhosPhosphateMmol / (naPhosStock.phosphorusMmolPerMl ?? 3.0);
   const naPhosSodiumMeq = naPhosMl * (naPhosStock.sodiumMeqPerMl ?? 4.0);
 
-  // Step 2: Residual K+
+  // Step 2 & 3: Residual K+ and Na+ — Minimize Distinct Salt Ingredients per Cation
   const kDiff = kTarget - kPhosPotassiumMeq;
   const kRemainingMeq = Math.max(0, kDiff);
   const unfulfilledPotassiumShortfallMeq = kDiff < -1e-6 ? Math.abs(kDiff) : 0;
 
-  const kClMeq = kRemainingMeq * clFraction;
-  const kAcetateMeq = kRemainingMeq * acFraction;
-  const kClMl = kClMeq / (kClStock.potassiumMeqPerMl ?? 2.0);
-  const kAcetateMl = kAcetateMeq / (kAcetateStock.potassiumMeqPerMl ?? 2.0);
-
-  // Step 3: Residual Na+
   const naDiff = naTarget - naPhosSodiumMeq;
   const naRemainingMeq = Math.max(0, naDiff);
   const unfulfilledSodiumShortfallMeq = naDiff < -1e-6 ? Math.abs(naDiff) : 0;
 
-  const naClMeq = naRemainingMeq * clFraction;
-  const naAcetateMeq = naRemainingMeq * acFraction;
+  const totalRemMeq = naRemainingMeq + kRemainingMeq;
+  const targetClMeq = totalRemMeq * clFraction;
+
+  // Candidate 1 (NaCl-first): allocate Cl- to Na+ first, then K+
+  const naCl1 = Math.min(naRemainingMeq, targetClMeq);
+  const naAc1 = Math.max(0, naRemainingMeq - naCl1);
+  const kCl1 = Math.max(0, targetClMeq - naCl1);
+  const kAc1 = Math.max(0, kRemainingMeq - kCl1);
+  const count1 = [naCl1, naAc1, kCl1, kAc1].filter((v) => v > 1e-6).length;
+
+  // Candidate 2 (KCl-first): allocate Cl- to K+ first, then Na+
+  const kCl2 = Math.min(kRemainingMeq, targetClMeq);
+  const kAc2 = Math.max(0, kRemainingMeq - kCl2);
+  const naCl2 = Math.max(0, targetClMeq - kCl2);
+  const naAc2 = Math.max(0, naRemainingMeq - naCl2);
+  const count2 = [naCl2, naAc2, kCl2, kAc2].filter((v) => v > 1e-6).length;
+
+  const useCand2 = count2 < count1;
+  const kClMeq = useCand2 ? kCl2 : kCl1;
+  const kAcetateMeq = useCand2 ? kAc2 : kAc1;
+  const naClMeq = useCand2 ? naCl2 : naCl1;
+  const naAcetateMeq = useCand2 ? naAc2 : naAc1;
+
+  const kClMl = kClMeq / (kClStock.potassiumMeqPerMl ?? 2.0);
+  const kAcetateMl = kAcetateMeq / (kAcetateStock.potassiumMeqPerMl ?? 2.0);
   const naClMl = naClMeq / (naClStock.sodiumMeqPerMl ?? 4.0);
   const naAcetateMl = naAcetateMeq / (naAcetateStock.sodiumMeqPerMl ?? 2.0);
 
@@ -197,6 +213,17 @@ export function balanceElectrolytes(
     mgSulfateMl * mgStock.osmolarityMOsmPerMl +
     caGluconateMl * caStock.osmolarityMOsmPerMl;
 
+  const distinctSaltCount = [
+    kPhosPhosphateMmol,
+    naPhosPhosphateMmol,
+    kClMeq,
+    kAcetateMeq,
+    naClMeq,
+    naAcetateMeq,
+    mgSulfateMeq,
+    caGluconateMeq,
+  ].filter((v) => v > 1e-6).length;
+
   return {
     kPhosMl,
     kPhosPhosphateMmol,
@@ -228,5 +255,41 @@ export function balanceElectrolytes(
     unfulfilledSodiumShortfallMeq,
     unfulfilledPotassiumShortfallMeq,
     coupledCationFloorExceeded,
+    distinctSaltCount,
   };
+}
+
+export function formatElectrolyteSaltSummaryMeqPrimary(
+  s: ElectrolyteSaltBreakdown,
+): string {
+  const parts: string[] = [];
+  if (s.kPhosPhosphateMmol > 1e-6) {
+    parts.push(
+      `KPhos ${s.kPhosPhosphateMmol.toFixed(1)} mmol P / ${s.kPhosPotassiumMeq.toFixed(1)} mEq K (${s.kPhosMl.toFixed(2)} mL)`,
+    );
+  }
+  if (s.naPhosPhosphateMmol > 1e-6) {
+    parts.push(
+      `NaPhos ${s.naPhosPhosphateMmol.toFixed(1)} mmol P / ${s.naPhosSodiumMeq.toFixed(1)} mEq Na (${s.naPhosMl.toFixed(2)} mL)`,
+    );
+  }
+  if (s.kClMeq > 1e-6) {
+    parts.push(`KCl ${s.kClMeq.toFixed(1)} mEq (${s.kClMl.toFixed(2)} mL)`);
+  }
+  if (s.kAcetateMeq > 1e-6) {
+    parts.push(`KAc ${s.kAcetateMeq.toFixed(1)} mEq (${s.kAcetateMl.toFixed(2)} mL)`);
+  }
+  if (s.naClMeq > 1e-6) {
+    parts.push(`NaCl ${s.naClMeq.toFixed(1)} mEq (${s.naClMl.toFixed(2)} mL)`);
+  }
+  if (s.naAcetateMeq > 1e-6) {
+    parts.push(`NaAc ${s.naAcetateMeq.toFixed(1)} mEq (${s.naAcetateMl.toFixed(2)} mL)`);
+  }
+  if (s.mgSulfateMeq > 1e-6) {
+    parts.push(`MgSO4 ${s.mgSulfateMeq.toFixed(1)} mEq (${s.mgSulfateMl.toFixed(2)} mL)`);
+  }
+  if (s.caGluconateMeq > 1e-6) {
+    parts.push(`CaGluc ${s.caGluconateMeq.toFixed(1)} mEq (${s.caGluconateMl.toFixed(2)} mL)`);
+  }
+  return parts.length > 0 ? parts.join(' | ') : 'None';
 }

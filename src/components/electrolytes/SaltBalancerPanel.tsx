@@ -184,61 +184,81 @@ export const SaltBalancerPanel: React.FC<SaltBalancerPanelProps> = ({
             />
           </div>
 
-          {/* 5-Step Salt Breakdown Table */}
+          {/* 5-Step Salt Breakdown Table (mEq Primary, mL Secondary) */}
           {saltBreakdown && (
             <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-400">
+                <span>
+                  5-Step Minimal-Salt Allocation (<strong>mEq / mmol primary</strong>, compounding mL secondary)
+                </span>
+                <span className="rounded-full bg-indigo-50 px-2 py-0.5 font-semibold text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-200">
+                  Active Salts: {saltBreakdown.distinctSaltCount}
+                </span>
+              </div>
               <div className="grid grid-cols-2 gap-2 text-xs tabular-nums sm:grid-cols-4">
                 {[
                   {
                     name: 'KPhos',
-                    ml: saltBreakdown.kPhosMl,
-                    detail: `${saltBreakdown.kPhosPhosphateMmol.toFixed(1)} mmol P / ${saltBreakdown.kPhosPotassiumMeq.toFixed(1)} mEq K`,
+                    primary: `${saltBreakdown.kPhosPhosphateMmol.toFixed(1)} mmol P / ${saltBreakdown.kPhosPotassiumMeq.toFixed(1)} mEq K`,
+                    secondary: `${saltBreakdown.kPhosMl.toFixed(2)} mL`,
+                    active: saltBreakdown.kPhosPhosphateMmol > 1e-6,
                   },
                   {
                     name: 'NaPhos',
-                    ml: saltBreakdown.naPhosMl,
-                    detail: `${saltBreakdown.naPhosPhosphateMmol.toFixed(1)} mmol P / ${saltBreakdown.naPhosSodiumMeq.toFixed(1)} mEq Na`,
+                    primary: `${saltBreakdown.naPhosPhosphateMmol.toFixed(1)} mmol P / ${saltBreakdown.naPhosSodiumMeq.toFixed(1)} mEq Na`,
+                    secondary: `${saltBreakdown.naPhosMl.toFixed(2)} mL`,
+                    active: saltBreakdown.naPhosPhosphateMmol > 1e-6,
                   },
                   {
                     name: 'KCl (2 mEq/mL)',
-                    ml: saltBreakdown.kClMl,
-                    detail: `${saltBreakdown.kClMeq.toFixed(1)} mEq`,
+                    primary: `${saltBreakdown.kClMeq.toFixed(1)} mEq`,
+                    secondary: `${saltBreakdown.kClMl.toFixed(2)} mL`,
+                    active: saltBreakdown.kClMeq > 1e-6,
                   },
                   {
                     name: 'K Acetate (2 mEq/mL)',
-                    ml: saltBreakdown.kAcetateMl,
-                    detail: `${saltBreakdown.kAcetateMeq.toFixed(1)} mEq`,
+                    primary: `${saltBreakdown.kAcetateMeq.toFixed(1)} mEq`,
+                    secondary: `${saltBreakdown.kAcetateMl.toFixed(2)} mL`,
+                    active: saltBreakdown.kAcetateMeq > 1e-6,
                   },
                   {
                     name: 'NaCl (4 mEq/mL)',
-                    ml: saltBreakdown.naClMl,
-                    detail: `${saltBreakdown.naClMeq.toFixed(1)} mEq`,
+                    primary: `${saltBreakdown.naClMeq.toFixed(1)} mEq`,
+                    secondary: `${saltBreakdown.naClMl.toFixed(2)} mL`,
+                    active: saltBreakdown.naClMeq > 1e-6,
                   },
                   {
                     name: 'Na Acetate (2 mEq/mL)',
-                    ml: saltBreakdown.naAcetateMl,
-                    detail: `${saltBreakdown.naAcetateMeq.toFixed(1)} mEq`,
+                    primary: `${saltBreakdown.naAcetateMeq.toFixed(1)} mEq`,
+                    secondary: `${saltBreakdown.naAcetateMl.toFixed(2)} mL`,
+                    active: saltBreakdown.naAcetateMeq > 1e-6,
                   },
                   {
                     name: 'MgSO4 50%',
-                    ml: saltBreakdown.mgSulfateMl,
-                    detail: `${saltBreakdown.mgSulfateMeq.toFixed(1)} mEq`,
+                    primary: `${saltBreakdown.mgSulfateMeq.toFixed(1)} mEq`,
+                    secondary: `${saltBreakdown.mgSulfateMl.toFixed(2)} mL`,
+                    active: saltBreakdown.mgSulfateMeq > 1e-6,
                   },
                   {
                     name: 'Ca Gluconate 10%',
-                    ml: saltBreakdown.caGluconateMl,
-                    detail: `${saltBreakdown.caGluconateMeq.toFixed(1)} mEq`,
+                    primary: `${saltBreakdown.caGluconateMeq.toFixed(1)} mEq`,
+                    secondary: `${saltBreakdown.caGluconateMl.toFixed(2)} mL`,
+                    active: saltBreakdown.caGluconateMeq > 1e-6,
                   },
                 ].map((s) => (
                   <div
                     key={s.name}
-                    className="rounded-lg border border-slate-200 bg-white p-2 dark:border-slate-800 dark:bg-slate-950"
+                    className={`rounded-lg border p-2 ${
+                      s.active
+                        ? 'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950'
+                        : 'border-slate-200/60 bg-slate-50/50 opacity-60 dark:border-slate-800/60 dark:bg-slate-900/40'
+                    }`}
                   >
                     <div className="font-medium text-slate-700 dark:text-slate-300">{s.name}</div>
                     <div className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                      {s.ml.toFixed(2)} mL
+                      {s.primary}
                     </div>
-                    <div className="text-[11px] text-slate-500">{s.detail}</div>
+                    <div className="text-[11px] text-slate-500">Compounding: {s.secondary}</div>
                   </div>
                 ))}
               </div>

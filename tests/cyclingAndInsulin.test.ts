@@ -100,7 +100,8 @@ describe('Cyclic PN Ramp & Regular Insulin Titration', () => {
       previousBagInsulinUnits: 20,
     });
     expect(mildReduce.titrationAction).toBe('reduce_20');
-    expect(mildReduce.recommendedTitratedUnits).toBeCloseTo(16.0, 2);
+    expect(mildReduce.unroundedTitratedUnits).toBeCloseTo(16.0, 2);
+    expect(mildReduce.recommendedTitratedUnits).toBe(15);
 
     const maintain = calculateInsulinRecommendation({
       cohort: 'adult_stable',

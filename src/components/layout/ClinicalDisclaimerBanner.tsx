@@ -24,8 +24,10 @@ export const ClinicalDisclaimerBanner: React.FC<ClinicalDisclaimerBannerProps> =
           </p>
 
           <p className="leading-relaxed">
-            TPN Helper is a clinical decision-support tool for US Adult Parenteral Nutrition
-            (ASPEN + US FDA DailyMed) and does NOT replace professional clinical judgment.
+            TPN Helper is an independent clinical decision-support tool for US Adult Parenteral
+            Nutrition and does NOT replace professional clinical judgment. Published ASPEN
+            literature and US FDA DailyMed Prescribing Information are used strictly as clinical
+            references; this tool is not authored, sponsored, or endorsed by ASPEN.
           </p>
 
           <div className="flex items-start gap-2 rounded-md bg-white/60 p-2.5 dark:bg-slate-900/40">

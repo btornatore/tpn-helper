@@ -196,7 +196,7 @@ describe('Zero-PHI Standardized EHR Order & RD Progress Note Formatter', () => {
     const ehr = formatEhrOrderSummary(baseInput);
     expect(ehr).toContain('Custom 2-in-1 + Separate ILE');
     expect(ehr).toContain('Separate ILE: 200 mL/day over 12 hr (16.7 mL/hr)');
-    expect(ehr).toContain('Salts: KPhos 10.00 mL');
+    expect(ehr).toContain('Salts: KPhos 30.0 mmol P / 44.0 mEq K (10.00 mL)');
     expect(ehr).toContain('1.2-micron');
     expect(ehr).not.toMatch(/\b(MRN|DOB|Patient Name|Room Number)\b/i);
 

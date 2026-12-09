@@ -31,6 +31,7 @@ describe('Phase 3, 4 & 5 UI Smoke Tests', () => {
     expect(html).toContain('6. Copy-Ready EHR Order &amp; RD Progress Note Suite');
     expect(html).toContain('Live Regimen Summary');
     expect(html).toContain('Live Safety Guardrail Rail');
+    expect(html).toContain('Optional Clinical Labs (Safety &amp; Acid-Base)');
   });
 
   it('renders the InstitutionalFormularyModal when open with KPhos toggle and sharing controls', () => {
@@ -65,6 +66,7 @@ describe('Phase 3, 4 & 5 UI Smoke Tests', () => {
     const html = renderToStaticMarkup(
       React.createElement(ProgressNoteBuilder, {
         renderedNote,
+        additivesTableMarkdown: calc.additivesTableMarkdown,
         activeProfileId: 'adult_central',
         autoProfileId: 'adult_central',
         useSoapProfile: false,
@@ -80,7 +82,8 @@ describe('Phase 3, 4 & 5 UI Smoke Tests', () => {
     expect(html).toContain('SOAP Note');
     expect(html).toContain('Customize Note Templates');
     expect(html).toContain('Copy RD Note');
-    expect(html).toContain('Custom 2-in-1 + Separate ILE');
+    expect(html).toContain('Copy Additives Table');
+    expect(html).toContain('Custom 3-in-1 TNA');
     expect(html).not.toContain('Cycling:');
   });
 
